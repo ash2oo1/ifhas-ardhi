@@ -22,6 +22,7 @@ var SCHEMA = {
   Labs: ['id', 'plotId', 'owner', 'sample', 'depth', 'lab', 'date', 'values', 'evaluation', 'level', 'created'],
   FieldRequests: ['id', 'username', 'plotId', 'service', 'phone', 'address', 'notes', 'status', 'created', 'updated'],
   Wells: ['id', 'lat', 'lon', 'depth_m', 'water_level_m', 'quality', 'source', 'date', 'addedBy', 'verified', 'created'],
+  Imagery: ['id', 'plotId', 'source', 'date', 'n', 's', 'e', 'w', 'fileId', 'note', 'status', 'addedBy', 'created', 'reviewedBy'],
   Settings: ['key', 'value'],
   Log: ['time', 'username', 'action', 'detail']
 };
@@ -45,6 +46,7 @@ function setup() {
     setSetting_('initial_admin_password', pw);
     Logger.log('Admin account: ali  ·  password: ' + pw);
   }
+  imageryFolder_();
   setSetting_('installed', new Date().toISOString());
 }
 
@@ -75,6 +77,10 @@ function doPost(e) {
       'wells.near': function () { return wellsNear_(d); },
       'wells.list': function () { return rows_('Wells').sort(function (a, b) { return a.created < b.created ? 1 : -1; }).slice(0, 500); },
       'wells.add': function () { return wellsAdd_(u, d); },
+      'imagery.list': function () { return imageryList_(u, d); },
+      'imagery.add': function () { need_(u, 'staff'); return imageryAdd_(u, d); },
+      'imagery.review': function () { need_(u, 'staff'); return update_('Imagery', 'id', d.id, { status: d.status === 'reviewed' ? 'reviewed' : 'pending', reviewedBy: u.username }); },
+      'imagery.delete': function () { need_(u, 'staff'); return imageryDelete_(d); },
       'users.list': function () { need_(u, 'admin'); return rows_('Users').map(publicUser_); },
       'users.create': function () { need_(u, 'admin'); return usersCreate_(d); },
       'users.setActive': function () { need_(u, 'admin'); if (d.username === u.username) throw msg_('لا يمكنك إيقاف حسابك.', 'You cannot disable your own account.'); update_('Users', 'username', d.username, { active: !!d.active }); if (!d.active) dropSessions_(d.username); return true; },
@@ -198,7 +204,7 @@ function labsList_(u) {
 }
 function fieldRequest_(u, d) {
   var id = 'F-' + id_();
-  withLock_(function () { append_('FieldRequests', { id: id, username: u.username, plotId: d.plotId || '', service: oneOf_(d.service, ['gps', 'visit', 'sample', 'resistivity', 'full']), phone: String(d.phone || '').slice(0, 30), address: String(d.address || '').slice(0, 200), notes: String(d.notes || '').slice(0, 2000), status: 'new', created: now_(), updated: now_() }); });
+  withLock_(function () { append_('FieldRequests', { id: id, username: u.username, plotId: d.plotId || '', service: oneOf_(d.service, ['gps', 'visit', 'sample', 'resistivity', 'full', 'archive']), phone: String(d.phone || '').slice(0, 30), address: String(d.address || '').slice(0, 200), notes: String(d.notes || '').slice(0, 2000), status: 'new', created: now_(), updated: now_() }); });
   return { id: id };
 }
 function fieldList_(u) { return rows_('FieldRequests').filter(function (x) { return isStaff_(u) || x.username === u.username; }).sort(function (a, b) { return String(a.created) < String(b.created) ? 1 : -1; }).slice(0, 300); }
@@ -213,8 +219,44 @@ function wellsNear_(d) {
   return rows_('Wells').filter(function (w) { return dist_(la, lo, +w.lat, +w.lon) <= km * 1000; }).slice(0, 100);
 }
 
+/* ------------------------------------------------------------------ historical imagery georeferenced by the team (stored in Google Drive) */
+function imageryFolder_() {
+  var id = find_('Settings', 'key', 'imagery_folder');
+  if (id && id.value) { try { return DriveApp.getFolderById(id.value); } catch (e) {} }
+  var f = DriveApp.createFolder('Ifhas Ardhi — historical imagery');
+  setSetting_('imagery_folder', f.getId()); return f;
+}
+function imageryAdd_(u, d) {
+  var p = find_('Plots', 'id', d.plotId); if (!p) throw msg_('احفظ القطعة أولًا.', 'Save the plot first.');
+  var n = +d.n, s = +d.s, e = +d.e, w = +d.w;
+  if (!(n > s && e > w && Math.abs(n) <= 90 && Math.abs(w) <= 180 && n - s < 2 && e - w < 2)) throw msg_('حدود الصورة غير صالحة.', 'Invalid image bounds.');
+  var m = /^data:(image\/(jpeg|png));base64,(.+)$/.exec(String(d.image || ''));
+  if (!m) throw msg_('الصورة يجب أن تكون JPEG أو PNG.', 'The image must be JPEG or PNG.');
+  var bytes = Utilities.base64Decode(m[3]); if (bytes.length > 9 * 1024 * 1024) throw msg_('الصورة أكبر من 9 ميغابايت.', 'The image is larger than 9 MB.');
+  var id = 'I-' + id_();
+  var file = imageryFolder_().createFile(Utilities.newBlob(bytes, m[1], id + (m[2] === 'png' ? '.png' : '.jpg')));
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  withLock_(function () { append_('Imagery', { id: id, plotId: d.plotId, source: String(d.source || '').slice(0, 60), date: String(d.date || '').slice(0, 10), n: n, s: s, e: e, w: w, fileId: file.getId(), note: String(d.note || '').slice(0, 600), status: 'pending', addedBy: u.username, created: now_(), reviewedBy: '' }); });
+  return { id: id, fileId: file.getId() };
+}
+function imageryList_(u, d) {
+  var p = find_('Plots', 'id', d.plotId); if (!p || (p.owner !== u.username && !isStaff_(u))) return [];
+  return rows_('Imagery').filter(function (x) { return x.plotId === d.plotId; }).sort(function (a, b) { return String(a.date) < String(b.date) ? -1 : 1; });
+}
+function imageryDelete_(d) {
+  var x = find_('Imagery', 'id', d.id); if (!x) return true;
+  try { DriveApp.getFileById(x.fileId).setTrashed(true); } catch (e) {}
+  withLock_(function () { deleteWhere_('Imagery', function (r) { return r.id === d.id; }); });
+  return true;
+}
+
 /* ------------------------------------------------------------------ sheet helpers */
-function sh_(name) { var s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name); if (!s) throw msg_('الجدول ' + name + ' غير موجود. شغّل setup.', 'Tab ' + name + ' is missing. Run setup.'); return s; }
+function sh_(name) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), s = ss.getSheetByName(name);
+  if (!s && SCHEMA[name]) { s = ss.insertSheet(name); s.getRange(1, 1, 1, SCHEMA[name].length).setValues([SCHEMA[name]]).setFontWeight('bold').setBackground('#0B3D2E').setFontColor('#FFFFFF'); s.setFrozenRows(1); }
+  if (!s) throw msg_('الجدول ' + name + ' غير موجود. شغّل setup.', 'Tab ' + name + ' is missing. Run setup.');
+  return s;
+}
 function rows_(name) {
   var s = sh_(name), n = s.getLastRow(); if (n < 2) return [];
   var head = SCHEMA[name], v = s.getRange(2, 1, n - 1, head.length).getValues();

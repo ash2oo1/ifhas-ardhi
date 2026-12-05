@@ -41,7 +41,7 @@
     svcLayer = L.layerGroup().addTo(map);
     map.on('click', onMapClick);
   }
-  $('#bBase').addEventListener('click', function () { map.removeLayer(base[baseKey]); baseKey = baseKey === 'sat' ? 'street' : 'sat'; base[baseKey].addTo(map); if (wbLayer) wbLayer.bringToFront(); });
+  $('#bBase').addEventListener('click', function () { if (arLayer) { map.removeLayer(arLayer); arLayer = null; } map.removeLayer(base[baseKey]); baseKey = baseKey === 'sat' ? 'street' : 'sat'; base[baseKey].addTo(map); if (wbLayer) wbLayer.bringToFront(); });
   function hint(s) { var h = $('#hint'); h.hidden = !s; h.textContent = s || ''; }
 
   /* ================================================================ plot drawing */
@@ -133,7 +133,7 @@
     if (r.rows && r.rows.length) h += '<div class="kv">' + r.rows.map(function (x) { return '<div><span>' + esc(x[0]) + '</span><span>' + (x[2] ? '<span class="pill ' + x[2] + '">' + esc(x[1]) + '</span>' : esc(x[1])) + '</span></div>'; }).join('') + '</div>';
     if (id === 'services') h += svcList(r);
     if (id === 'history' && r.data && r.data.wayback && r.data.wayback.length) h += '<b style="font-size:14px">' + t('صور عالية الدقة (من 2014)', 'High-resolution images (from 2014)') + '</b><div class="yr" dir="ltr"><span class="small">' + r.data.wayback[0].date.slice(0, 4) + '</span><input type="range" id="wbR" min="0" max="' + (r.data.wayback.length - 1) + '" value="' + (r.data.wayback.length - 1) + '"><span class="num small" id="wbD">' + r.data.wayback[r.data.wayback.length - 1].date + '</span></div><div class="row-btns"><button class="btn sm" id="wbOn">' + t('اعرض صورة هذا التاريخ على الخريطة', 'Show this date on the map') + '</button><button class="btn sm" id="wbOff">' + t('الصورة الحالية', 'Current image') + '</button></div>';
-    if (id === 'history') h += '<b style="font-size:14px">' + t('صور لاندسات الأقدم (1985–2013، دقة 30 م)', 'Older Landsat images (1985–2013, 30 m)') + '</b><p class="small mute">' + t('تُظهر الحقول والأنهار والعمران حول القطعة، وليست تفاصيل القطعة نفسها.', 'They show the fields, rivers and buildings around the plot, not the details of the plot itself.') + '</p><div class="chips" id="lsY">' + [1985, 1988, 1991, 1994, 1997, 2000, 2003, 2006, 2009, 2011, 2013].map(function (y) { return '<button class="chip" data-ly="' + y + '">' + y + '</button>'; }).join('') + '</div><div id="lsOut" class="small mute"></div>';
+    if (id === 'history') h += '<b style="font-size:14px">' + t('صور لاندسات الأقدم (1973–2013)', 'Older Landsat images (1973–2013)') + '</b><p class="small mute">' + t('دقة 79 م حتى 1982 و30 م بعدها: تُظهر الحقول والأنهار والعمران حول القطعة، وليست تفاصيل القطعة نفسها.', '79 m up to 1982 and 30 m after: they show the fields, rivers and buildings around the plot, not the details of the plot itself.') + '</p><div class="chips" id="lsY">' + [1973, 1976, 1979, 1982, 1985, 1988, 1991, 1994, 1997, 2000, 2003, 2006, 2009, 2011, 2013].map(function (y) { return '<button class="chip" data-ly="' + y + '">' + y + '</button>'; }).join('') + '</div><div id="lsOut" class="small mute"></div><div id="archBox" style="display:grid;gap:10px"></div>';
     if (id === 'water' && (!r.data || !r.data.wells.length)) h += '<div><button class="btn sm accent" data-field="resistivity">' + t('اطلب جسًّا كهربائيًا للمياه الجوفية', 'Request a resistivity sounding for groundwater') + '</button></div>';
     if (r.note) h += '<p class="small mute">' + esc(r.note) + '</p>';
     h += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ' + cf[2] + ' conf">' + t(cf[0], cf[1]) + '</span><span class="src ltr">' + esc(r.src || '') + '</span></div></div></div>';
@@ -153,7 +153,90 @@
     var sh = $('#svcShow'); if (sh) sh.addEventListener('click', showSvc);
     var ad = $('#svcAdd'); if (ad) ad.addEventListener('click', function () { if (S.drawing) setDraw(false); S.addPoi = true; map.getContainer().style.cursor = 'crosshair'; hint(t('انقر على موقع المنشأة التي تراها في الصورة.', 'Click the place you see on the image.')); });
     $$('#lsY [data-ly]').forEach(function (b) { b.addEventListener('click', function () { showLandsat(+b.dataset.ly, b); }); });
+    if ($('#archBox')) archive();
     var wr = $('#wbR'); if (wr) { var W = S.results.history.data.wayback; wr.addEventListener('input', function () { $('#wbD').textContent = W[+wr.value].date; }); $('#wbOn').addEventListener('click', function () { var e = W[+wr.value]; if (wbLayer) map.removeLayer(wbLayer); wbLayer = L.tileLayer(e.url, { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri World Imagery Wayback ' + e.date }).addTo(map); if (S.ring.length >= 3) map.fitBounds(L.latLngBounds(S.ring).pad(1.5)); }); $('#wbOff').addEventListener('click', function () { if (wbLayer) map.removeLayer(wbLayer); wbLayer = null; }); }
+  }
+  /* ---------------------------------------------------------------- deep history: archives, and images the team georeferences */
+  function archRows() { return [
+    ['auto', 'Landsat MSS', '1972–1983', t('79 م', '79 m'), t('تلقائي في النظام', 'Automatic in the system')],
+    ['auto', 'Landsat TM / ETM+ / OLI', '1984–2013', t('30 م', '30 m'), t('تلقائي في النظام', 'Automatic in the system')],
+    ['auto', 'World Imagery Wayback', '2014–' + new Date().getFullYear(), t('أقل من متر في المدن غالبًا', 'often sub-metre in towns'), t('تلقائي في النظام', 'Automatic in the system')],
+    ['auto', t('غطاء أرضي Sentinel-2', 'Sentinel-2 land cover'), '2017–2023', t('10 م', '10 m'), t('تلقائي في النظام', 'Automatic in the system')],
+    ['team', 'CORONA KH-1 – KH-4', '1960–1963', t('7.6–12 م (25–40 قدمًا)', '7.6–12 m (25–40 ft)'), t('يتطلب الفريق', 'Needs the team')],
+    ['team', 'CORONA KH-4A', '1963–1969', t('نحو 2.7 م (9 أقدام)', 'about 2.7 m (9 ft)'), t('يتطلب الفريق', 'Needs the team')],
+    ['team', 'CORONA KH-4B', '1967–1972', t('نحو 1.8 م (6 أقدام)', 'about 1.8 m (6 ft)'), t('يتطلب الفريق', 'Needs the team')],
+    ['team', 'GAMBIT KH-7', '1963–1967', t('0.6–1.2 م (2–4 أقدام)', '0.6–1.2 m (2–4 ft)'), t('يتطلب الفريق', 'Needs the team')],
+    ['team', t('HEXAGON KH-9 بانورامية', 'HEXAGON KH-9 panoramic'), '1971–1984', t('0.6–1.2 م (2–4 أقدام)', '0.6–1.2 m (2–4 ft)'), t('يتطلب الفريق', 'Needs the team')],
+    ['team', t('HEXAGON KH-9 خرائطية', 'HEXAGON KH-9 mapping camera'), '1973–1980', t('6–9 م (20–30 قدمًا)', '6–9 m (20–30 ft)'), t('يتطلب الفريق', 'Needs the team')],
+    ['no', 'SPOT 1–5 (World Heritage)', '1986–2010', t('10–20 م', '10–20 m'), t('لا يُسمح باستخدامه تجاريًا', 'No commercial use allowed')]
+  ]; }
+  var arLayer = null, arPrev = null;
+  function archive() {
+    var box = $('#archBox'); if (!box) return;
+    var cat = '<b style="font-size:14px;margin-top:6px">' + t('أرشيفات الأقمار الصناعية لهذه الأرض', 'Satellite archives for this land') + '</b><div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + t('الأرشيف', 'Archive') + '</th><th>' + t('السنوات', 'Years') + '</th><th>' + t('الدقة', 'Resolution') + '</th><th>' + t('الحالة', 'Status') + '</th></tr></thead><tbody>' +
+      archRows().map(function (a) { return '<tr><td class="ltr">' + esc(a[1]) + '</td><td class="num ltr">' + esc(a[2]) + '</td><td>' + esc(a[3]) + '</td><td><span class="pill ' + (a[0] === 'auto' ? 'ok' : a[0] === 'team' ? 'warn' : 'idle') + '">' + esc(a[4]) + '</span></td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<p class="small mute" style="margin:0">' + t('صور التجسس المرفوعة عنها السرية (CORONA وGAMBIT وHEXAGON) أفلام ممسوحة بلا إحداثيات دقيقة: ينزّلها الفريق ويرجعها جغرافيًا ثم يرفعها هنا، فتظهر «بانتظار مراجعة الفريق» حتى يعتمدها مختص.', 'Declassified reconnaissance images (CORONA, GAMBIT, HEXAGON) are scanned films without exact coordinates: the team downloads and georeferences them, then uploads them here, where they show «awaiting team review» until a specialist approves them.') + '</p>';
+    box.innerHTML = cat + '<div id="arList"><span class="spin"></span></div>';
+    if (!S.plotId) { $('#arList').innerHTML = '<p class="small mute" style="margin:0">' + t('احفظ القطعة لترى الصور التاريخية التي جهزها الفريق لها أو لتطلبها.', 'Save the plot to see or order the historical images the team prepares for it.') + '</p>'; return; }
+    IA.api('imagery.list', { plotId: S.plotId }).then(function (list) {
+      var h = '<b style="font-size:14px">' + t('صور تاريخية جهزها الفريق لهذه القطعة', 'Historical images the team prepared for this plot') + '</b>';
+      h += list.length ? '<div class="list">' + list.map(function (x) { var rv = x.status === 'reviewed'; return '<div class="item" style="padding:10px 12px"><div><b class="ltr">' + esc(x.source) + '</b> · <span class="num">' + esc(String(x.date).slice(0, 10)) + '</span><br><span class="pill ' + (rv ? 'ok' : 'warn') + '">' + (rv ? t('راجعه الفريق', 'Reviewed by the team') : t('بانتظار مراجعة الفريق', 'Awaiting team review')) + '</span>' + (x.note ? '<div class="small mute">' + esc(x.note) + '</div>' : '') + '</div><div class="row-btns"><button class="btn sm" data-arshow="' + esc(x.id) + '">' + t('اعرض', 'Show') + '</button>' + (staff() && !rv ? '<button class="btn sm primary" data-arok="' + esc(x.id) + '">' + t('اعتمد', 'Approve') + '</button>' : '') + (staff() ? '<button class="btn sm" data-ardel="' + esc(x.id) + '">' + t('احذف', 'Delete') + '</button>' : '') + '</div></div>'; }).join('') + '</div>' : '<p class="small mute" style="margin:0">' + t('لا توجد صور تاريخية مضافة بعد لهذه القطعة.', 'No historical images have been added for this plot yet.') + '</p>';
+      h += '<div class="row-btns"><button class="btn sm accent" id="arReq">' + t('اطلب من الفريق صورًا أقدم (1960–1984)', 'Ask the team for older images (1960–1984)') + '</button></div>';
+      if (staff()) h += uploadForm();
+      $('#arList').innerHTML = h;
+      $$('[data-arshow]').forEach(function (b) { b.onclick = function () { var x = list.filter(function (q) { return q.id === b.dataset.arshow; })[0]; showArch(driveUrl(x.fileId), x); }; });
+      $$('[data-arok]').forEach(function (b) { b.onclick = function () { IA.api('imagery.review', { id: b.dataset.arok, status: 'reviewed' }).then(archive).catch(function (e) { IA.toast(e.message, 'bad'); }); }; });
+      $$('[data-ardel]').forEach(function (b) { b.onclick = function () { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = t('تأكيد الحذف', 'Confirm delete'); b.classList.add('accent'); return; } IA.api('imagery.delete', { id: b.dataset.ardel }).then(archive).catch(function (e) { IA.toast(e.message, 'bad'); }); }; });
+      $('#arReq').onclick = function () { openField('archive'); };
+      if (staff()) bindUpload();
+    }).catch(function (e) { $('#arList').innerHTML = '<p class="small mute">' + esc(e.message) + '</p>'; });
+  }
+  function driveUrl(id) { return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w2400'; }
+  function showArch(url, x) {
+    if (arLayer) map.removeLayer(arLayer); if (lsLayer) { map.removeLayer(lsLayer); lsLayer = null; } if (wbLayer) { map.removeLayer(wbLayer); wbLayer = null; }
+    var B = [[+x.s, +x.w], [+x.n, +x.e]]; arLayer = L.imageOverlay(url, B, { opacity: 1 }).addTo(map); if (poly) poly.bringToFront(); map.fitBounds(B);
+    hint(t('الصورة التاريخية معروضة. اضغط «عرض الخريطة» أو اعرض صورة أخرى لإخفائها.', 'The historical image is shown. Press «Map view» or show another image to hide it.')); setTimeout(function () { hint(''); }, 5000);
+  }
+  function uploadForm() {
+    var b = G.bbox(S.ring, 1500), SRC = ['CORONA KH-4B', 'CORONA KH-4A', 'CORONA KH-1 – KH-4', 'GAMBIT KH-7', 'HEXAGON KH-9', 'Landsat MSS', t('صورة جوية', 'Aerial photograph'), t('مصدر آخر', 'Other source')];
+    return '<details class="more"><summary>' + t('أضف صورة تاريخية مرجعة جغرافيًا (للفريق)', 'Add a georeferenced historical image (team)') + '</summary><div style="display:grid;gap:10px">' +
+      '<ol class="small" style="margin:0;padding-inline-start:18px;color:var(--ink-2)"><li>' + t('ابحث في أرشيف USGS EarthExplorer ضمن البيانات المرفوعة عنها السرية بهذا النطاق:', 'Search the USGS EarthExplorer declassified data within this box:') + ' <span class="ltr num">N ' + b.n.toFixed(4) + ' · S ' + b.s.toFixed(4) + ' · E ' + b.e.toFixed(4) + ' · W ' + b.w.toFixed(4) + '</span></li><li>' + t('رجّع الصورة جغرافيًا في QGIS بنقاط تحكم ثابتة (تقاطعات طرق، أنهار، معالم قديمة).', 'Georeference it in QGIS with stable control points (road junctions, rivers, old landmarks).') + '</li><li>' + t('صدّرها بنظام WGS84 (EPSG:4326) شمالًا إلى الأعلى بصيغة JPG أو PNG مع ملف العالم (.jgw أو .pgw)، ثم ارفعها هنا.', 'Export it in WGS84 (EPSG:4326), north up, as JPG or PNG with its world file (.jgw or .pgw), then upload it here.') + '</li></ol>' +
+      '<div class="grid2"><label class="f"><span>' + t('المصدر', 'Source') + '</span><select class="in" id="arSrc">' + SRC.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') + '</select></label><label class="f"><span>' + t('تاريخ الالتقاط', 'Acquisition date') + '</span><input class="in ltr" id="arDate" type="date"></label></div>' +
+      '<div class="grid2"><label class="f"><span>' + t('الصورة (JPG أو PNG)', 'Image (JPG or PNG)') + '</span><input class="in" id="arImg" type="file" accept="image/jpeg,image/png" style="padding-top:9px"></label><label class="f"><span>' + t('ملف العالم (اختياري، يملأ الحدود)', 'World file (optional, fills the bounds)') + '</span><input class="in" id="arWld" type="file" accept=".jgw,.pgw,.wld,.tfw" style="padding-top:9px"></label></div>' +
+      '<div class="grid2"><label class="f"><span>' + t('الحد الشمالي (N)', 'North (N)') + '</span><input class="in num ltr" id="arN" type="number" step="0.000001"></label><label class="f"><span>' + t('الحد الجنوبي (S)', 'South (S)') + '</span><input class="in num ltr" id="arS" type="number" step="0.000001"></label><label class="f"><span>' + t('الحد الشرقي (E)', 'East (E)') + '</span><input class="in num ltr" id="arE" type="number" step="0.000001"></label><label class="f"><span>' + t('الحد الغربي (W)', 'West (W)') + '</span><input class="in num ltr" id="arW" type="number" step="0.000001"></label></div>' +
+      '<label class="f"><span>' + t('ملاحظة (رقم الإطار، دقة الإرجاع، ما يظهر في الصورة)', 'Note (frame ID, georeferencing accuracy, what the image shows)') + '</span><textarea class="in" id="arNote" style="min-height:70px"></textarea></label>' +
+      '<div class="row-btns"><button class="btn sm" id="arPrev">' + t('عاين على الخريطة', 'Preview on the map') + '</button><button class="btn sm primary" id="arUp">' + t('ارفع الصورة', 'Upload the image') + '</button></div><p class="small mute" id="arMsg" style="margin:0"></p></div></details>';
+  }
+  var arData = null;
+  function bindUpload() {
+    var img = null;
+    $('#arImg').onchange = function () {
+      var f = this.files[0]; if (!f) return; var fr = new FileReader();
+      fr.onload = function () { var im = new Image(); im.onload = function () {
+        var k = Math.min(1, 2400 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); img = { w: im.width, h: im.height }; arData = c.toDataURL('image/jpeg', 0.85);
+        $('#arMsg').textContent = t('الصورة جاهزة: ', 'Image ready: ') + im.width + '×' + im.height + ' px'; wld();
+      }; im.src = fr.result; }; fr.readAsDataURL(f);
+    };
+    var wf = null;
+    $('#arWld').onchange = function () { var f = this.files[0]; if (!f) return; var fr = new FileReader(); fr.onload = function () { wf = String(fr.result).trim().split(/\s+/).map(Number); wld(); }; fr.readAsText(f); };
+    function wld() {
+      if (!wf || wf.length < 6 || !img) return; var A = wf[0], E = wf[3], C = wf[4], F0 = wf[5];
+      var w = C - A / 2, n = F0 - E / 2, e = w + A * img.w, s = n + E * img.h;
+      $('#arN').value = n.toFixed(6); $('#arS').value = s.toFixed(6); $('#arE').value = e.toFixed(6); $('#arW').value = w.toFixed(6);
+      if (Math.abs(A) > 1 || Math.abs(n) > 90) $('#arMsg').textContent = t('ملف العالم لا يبدو بنظام WGS84 بالدرجات؛ صدّر الصورة بنظام EPSG:4326.', 'The world file does not look like WGS84 degrees; export the image in EPSG:4326.');
+    }
+    var box = function () { return { n: +$('#arN').value, s: +$('#arS').value, e: +$('#arE').value, w: +$('#arW').value }; };
+    var okBox = function (x) { return x.n > x.s && x.e > x.w && x.n - x.s < 2 && x.e - x.w < 2; };
+    $('#arPrev').onclick = function () { var x = box(); if (!arData) return IA.toast(t('اختر الصورة أولًا.', 'Choose the image first.'), 'bad'); if (!okBox(x)) return IA.toast(t('أكمل الحدود الأربعة بشكل صحيح.', 'Fill the four bounds correctly.'), 'bad'); showArch(arData, x); };
+    $('#arUp').onclick = function () {
+      var x = box(), btn = this; if (!arData) return IA.toast(t('اختر الصورة أولًا.', 'Choose the image first.'), 'bad'); if (!okBox(x)) return IA.toast(t('أكمل الحدود الأربعة بشكل صحيح.', 'Fill the four bounds correctly.'), 'bad');
+      if (!$('#arDate').value) return IA.toast(t('أدخل تاريخ الالتقاط.', 'Enter the acquisition date.'), 'bad');
+      btn.disabled = true; $('#arMsg').innerHTML = '<span class="spin"></span> ' + t('جارٍ الرفع…', 'Uploading…');
+      IA.api('imagery.add', { plotId: S.plotId, source: $('#arSrc').value, date: $('#arDate').value, n: x.n, s: x.s, e: x.e, w: x.w, note: $('#arNote').value.trim(), image: arData })
+        .then(function () { arData = null; IA.toast(t('رُفعت الصورة، وهي بانتظار مراجعة الفريق.', 'Image uploaded; it is awaiting team review.'), 'ok'); archive(); })
+        .catch(function (e) { $('#arMsg').textContent = e.message; btn.disabled = false; });
+    };
   }
   var lsLayer = null;
   function showLandsat(y, btn) {
@@ -165,7 +248,7 @@
       if (lsLayer) map.removeLayer(lsLayer); if (wbLayer) { map.removeLayer(wbLayer); wbLayer = null; }
       lsLayer = L.imageOverlay(r.url, [[b.s, b.w], [b.n, b.e]], { opacity: 1 }).addTo(map); if (poly) poly.bringToFront();
       map.fitBounds([[b.s, b.w], [b.n, b.e]]);
-      out.innerHTML = esc(r.date) + ' · ' + esc(String(r.sat).replace('landsat-', 'Landsat ')) + ' · ' + t('غيوم ', 'cloud ') + F(r.cloud, 0) + ' % · <button class="btn sm" id="lsOff">' + t('أخفِ الصورة', 'Hide the image') + '</button>';
+      out.innerHTML = esc(r.date) + ' · ' + esc(String(r.sat).replace('landsat-', 'Landsat ')) + (r.mss ? t(' · 79 م، ألوان تقريبية (لا حزمة زرقاء)', ' · 79 m, approximate colour (no blue band)') : '') + ' · ' + t('غيوم ', 'cloud ') + F(r.cloud, 0) + ' % · <button class="btn sm" id="lsOff">' + t('أخفِ الصورة', 'Hide the image') + '</button>';
       $('#lsOff').onclick = function () { if (lsLayer) map.removeLayer(lsLayer); lsLayer = null; $$('#lsY .chip').forEach(function (x) { x.classList.remove('on'); }); out.textContent = ''; };
     }).catch(function (e) { out.textContent = e.message; });
   }
@@ -198,7 +281,7 @@
     if (S.ring.length < 3) return; var b = this; b.disabled = true;
     IA.api('plots.save', plotPayload()).then(function (p) { S.plotId = p.id;
       return IA.api('reports.save', { plotId: p.id, score: C.overall(S.results), results: compactResults(), notes: $('#notes').value.trim(), radiusKm: S.radius });
-    }).then(function (r) { S.reportId = r.id; IA.toast(t('حُفظت القطعة والتقرير.', 'Plot and report saved.'), 'ok'); })
+    }).then(function (r) { S.reportId = r.id; IA.toast(t('حُفظت القطعة والتقرير.', 'Plot and report saved.'), 'ok'); archive(); })
       .catch(function (e) { IA.toast(e.message, 'bad'); }).then(function () { b.disabled = false; });
   });
   $('#bReport').addEventListener('click', function () {
@@ -258,7 +341,7 @@
   }
 
   /* ================================================================ field requests */
-  var SVC = { gps: ['مسح حدود القطعة بجهاز GPS', 'GPS survey of the plot boundary'], visit: ['زيارة موقع وتحقق من الخدمات المحيطة', 'Site visit and check of the services around'], sample: ['أخذ عينة تربة وتحليلها مختبريًا', 'Soil sampling and lab analysis'], resistivity: ['جسّ كهربائي للمياه الجوفية', 'Resistivity sounding for groundwater'], full: ['فحص ميداني شامل', 'Full field inspection'] };
+  var SVC = { archive: ['صور تاريخية أقدم للأرض (1960–1984) يجهزها الفريق', 'Older historical images of the land (1960–1984), prepared by the team'], gps: ['مسح حدود القطعة بجهاز GPS', 'GPS survey of the plot boundary'], visit: ['زيارة موقع وتحقق من الخدمات المحيطة', 'Site visit and check of the services around'], sample: ['أخذ عينة تربة وتحليلها مختبريًا', 'Soil sampling and lab analysis'], resistivity: ['جسّ كهربائي للمياه الجوفية', 'Resistivity sounding for groundwater'], full: ['فحص ميداني شامل', 'Full field inspection'] };
   var FST = { new: ['جديد', 'New', 'info'], scheduled: ['مجدول', 'Scheduled', 'warn'], done: ['منجز', 'Done', 'ok'], cancelled: ['ملغى', 'Cancelled', 'idle'] };
   function renderField() {
     var pg = $('#fieldPage');
