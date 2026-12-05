@@ -1,0 +1,317 @@
+/* افحص أرضي — the system: plot drawing, checks, results, saving, lab, field requests, wells and users. */
+(function () {
+  'use strict';
+  var IA = window.IA, G = window.GEO, C = window.CHECKS, LAB = window.LAB, L = window.L;
+  var $ = IA.$, $$ = IA.$$, t = IA.t, F = IA.fmt, esc = IA.esc;
+  var S = { ring: [], drawing: false, radius: 5, results: {}, status: {}, sel: {}, plotId: '', reportId: '', user: null, addPoi: false };
+  C.LIST.forEach(function (c) { S.sel[c.id] = true; S.status[c.id] = 'idle'; });
+  var staff = function () { return S.user && (S.user.role === 'admin' || S.user.role === 'staff'); };
+
+  /* ================================================================ session gate */
+  IA.gate().then(function (u) {
+    S.user = u; $('#who').textContent = (u.name || u.username) + ' · ' + roleName(u.role);
+    $('#tabUsers').hidden = u.role !== 'admin'; $('#mUsers').hidden = u.role !== 'admin';
+    initMap(); renderChecks(); go(location.hash.slice(1) || 'check');
+  }).catch(function (e) { if (e && e.message !== 'no session') { $('.boot span').textContent = e.message; setTimeout(function () { IA.store.del(IA.cfg.sessionKey); location.replace('login.html'); }, 2500); } });
+  function roleName(r) { return r === 'admin' ? t('مدير', 'Admin') : r === 'staff' ? t('مختص', 'Specialist') : t('مكتب', 'Office'); }
+  $('#out').addEventListener('click', function () { IA.logout(); });
+
+  /* ================================================================ views */
+  var VIEWS = ['check', 'plots', 'lab', 'field', 'wells', 'users'];
+  function go(v) {
+    if (VIEWS.indexOf(v) < 0 || (v === 'users' && !(S.user && S.user.role === 'admin'))) v = 'check';
+    VIEWS.forEach(function (k) { var el = $('#v-' + k); if (el) el.hidden = k !== v; });
+    $$('#tabs button,#mtabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); });
+    if (history.replaceState) history.replaceState(null, '', '#' + v);
+    if (v === 'check' && map) setTimeout(function () { map.invalidateSize(); }, 60);
+    if (v === 'plots') loadPlots(); if (v === 'lab') renderLab(); if (v === 'field') renderField(); if (v === 'wells') renderWells(); if (v === 'users') renderUsers();
+  }
+  $$('#tabs button,#mtabs button').forEach(function (b) { b.addEventListener('click', function () { go(b.dataset.v); }); });
+  document.addEventListener('ia:lang', function () { renderChecks(); renderResults(); var v = location.hash.slice(1); if (v && v !== 'check') go(v); if (S.user) $('#who').textContent = (S.user.name || S.user.username) + ' · ' + roleName(S.user.role); });
+
+  /* ================================================================ map */
+  var map, base = {}, baseKey = 'sat', poly, vtx = [], circle, svcLayer, wbLayer;
+  function initMap() {
+    map = L.map('map', { zoomControl: true, attributionControl: true }).setView([33.31, 44.37], 11); map.attributionControl.setPrefix(false);
+    var A = 'Esri, Maxar, Earthstar Geographics';
+    base.sat = L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: A }),
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 })]);
+    base.street = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri' });
+    base.sat.addTo(map);
+    svcLayer = L.layerGroup().addTo(map);
+    map.on('click', onMapClick);
+  }
+  $('#bBase').addEventListener('click', function () { map.removeLayer(base[baseKey]); baseKey = baseKey === 'sat' ? 'street' : 'sat'; base[baseKey].addTo(map); if (wbLayer) wbLayer.bringToFront(); });
+  function hint(s) { var h = $('#hint'); h.hidden = !s; h.textContent = s || ''; }
+
+  /* ================================================================ plot drawing */
+  function setDraw(on) { S.drawing = on; $('#bDraw').textContent = on ? t('إنهاء الرسم', 'Finish drawing') : t('ارسم على الخريطة', 'Draw on the map'); $('#bDraw').classList.toggle('accent', on); $('#bDraw').classList.toggle('primary', !on); map.getContainer().style.cursor = on ? 'crosshair' : ''; hint(on ? t('انقر على زوايا القطعة بالترتيب، ثم اضغط «إنهاء الرسم».', 'Click the plot corners in order, then press «Finish drawing».') : ''); }
+  $('#bDraw').addEventListener('click', function () { if (S.drawing) { setDraw(false); if (S.ring.length && S.ring.length < 3) IA.toast(t('القطعة تحتاج ثلاث زوايا على الأقل.', 'A plot needs at least three corners.'), 'bad'); } else { S.addPoi = false; setDraw(true); } });
+  $('#bUndo').addEventListener('click', function () { S.ring.pop(); plotChanged(); });
+  $('#bClear').addEventListener('click', function () { S.ring = []; S.plotId = ''; S.reportId = ''; S.results = {}; C.LIST.forEach(function (c) { S.status[c.id] = 'idle'; }); plotChanged(); renderChecks(); renderResults(); svcLayer.clearLayers(); });
+  $('#bCoords').addEventListener('click', function () {
+    var pts = G.parseCoords($('#pCoords').value); if (pts.length < 3) return IA.toast(t('أدخل ثلاث زوايا على الأقل بصيغة: خط العرض، خط الطول.', 'Enter at least three corners as: latitude, longitude.'), 'bad');
+    S.ring = pts; plotChanged(true);
+  });
+  $('#bPlace').addEventListener('click', findPlace); $('#qPlace').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); findPlace(); } });
+  function findPlace() {
+    var q = $('#qPlace').value.trim(); if (!q) return;
+    IA.getJSON('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=' + IA.lang + '&q=' + encodeURIComponent(q), { timeout: 15000 })
+      .then(function (r) { if (!r.length) throw new Error(t('لم يُعثر على المكان.', 'Place not found.')); map.setView([+r[0].lat, +r[0].lon], 16); })
+      .catch(function (e) { IA.toast(e.message, 'bad'); });
+  }
+  function onMapClick(e) {
+    if (S.addPoi) return addPoiAt(e.latlng);
+    if (!S.drawing) return;
+    S.ring.push([e.latlng.lat, e.latlng.lng]); plotChanged();
+  }
+  function plotChanged(fit) {
+    if (poly) map.removeLayer(poly); vtx.forEach(function (v) { map.removeLayer(v); }); vtx = [];
+    if (S.ring.length >= 2) poly = L.polygon(S.ring, { color: '#fff', weight: 2.5, fillColor: '#E07A3F', fillOpacity: 0.28 }).addTo(map); else poly = null;
+    S.ring.forEach(function (p, i) {
+      var mk = L.marker(p, { draggable: true, icon: L.divIcon({ className: '', html: '<div class="vx"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }) }).addTo(map);
+      mk.on('drag', function (ev) { S.ring[i] = [ev.latlng.lat, ev.latlng.lng]; if (poly) poly.setLatLngs(S.ring); stats(); });
+      mk.on('dragend', function () { plotChanged(); });
+      vtx.push(mk);
+    });
+    stats(); drawCircle();
+    if (fit && S.ring.length >= 3) map.fitBounds(L.latLngBounds(S.ring).pad(0.6));
+  }
+  function stats() {
+    var ok = S.ring.length >= 3, a = ok ? G.area(S.ring) : 0;
+    $('#sArea').textContent = ok ? F(a, 0) : '—'; $('#sDunam').textContent = ok ? F(a / 2500, 2) : '—'; $('#sPer').textContent = ok ? F(G.perimeter(S.ring), 0) : '—';
+    var c = ok ? G.centroid(S.ring) : null; $('#sCen').textContent = c ? c[0].toFixed(6) + ', ' + c[1].toFixed(6) : '';
+  }
+  function drawCircle() { if (circle) map.removeLayer(circle); circle = null; if (S.ring.length < 3) return; circle = L.circle(G.centroid(S.ring), { radius: S.radius * 1000, color: '#E07A3F', weight: 1.5, dashArray: '6 7', fill: false, interactive: false }).addTo(map); }
+  $$('#radius .chip').forEach(function (b) { b.addEventListener('click', function () { S.radius = +b.dataset.r; $('#rCustom').value = ''; $$('#radius .chip').forEach(function (x) { x.classList.toggle('on', x === b); }); drawCircle(); }); });
+  $('#rCustom').addEventListener('change', function () { var v = +this.value; if (v >= 0.5 && v <= 20) { S.radius = v; $$('#radius .chip').forEach(function (x) { x.classList.remove('on'); }); drawCircle(); } });
+
+  /* ================================================================ checks */
+  var STAT = { idle: ['لم يُشغَّل', 'Not run', 'idle'], run: ['يعمل…', 'Running…', 'info'], ok: ['تم', 'Done', 'ok'], err: ['تعذّر', 'Failed', 'bad'] };
+  function renderChecks() {
+    $('#chkList').innerHTML = C.LIST.map(function (c) { var s = STAT[S.status[c.id]] || STAT.idle; return '<label class="chk"><input type="checkbox" data-c="' + c.id + '"' + (S.sel[c.id] ? ' checked' : '') + '><span><span class="nm">' + esc(t(c.ar, c.en)) + '</span><br><span class="wt">' + t('الوزن في الدرجة ', 'weight in score ') + c.w + ' %</span></span><span class="pill ' + s[2] + '">' + (S.status[c.id] === 'run' ? '<span class="spin"></span> ' : '') + t(s[0], s[1]) + '</span><button class="btn sm" type="button" data-run="' + c.id + '">' + t('شغّل', 'Run') + '</button></label>'; }).join('');
+    $$('#chkList input').forEach(function (i) { i.addEventListener('change', function () { S.sel[i.dataset.c] = i.checked; }); });
+    $$('#chkList [data-run]').forEach(function (b) { b.addEventListener('click', function (e) { e.preventDefault(); runChecks([b.dataset.run]); }); });
+  }
+  $('#bRun').addEventListener('click', function () { runChecks(C.LIST.filter(function (c) { return S.sel[c.id]; }).map(function (c) { return c.id; })); });
+  function ctx() { var c = G.centroid(S.ring); return { ring: S.ring.slice(), c: c, area: G.area(S.ring), radiusKm: S.radius }; }
+  function runChecks(ids) {
+    if (S.ring.length < 3) return IA.toast(t('حدّد القطعة أولًا: ثلاث زوايا على الأقل.', 'Mark the plot first: at least three corners.'), 'bad');
+    if (S.drawing) setDraw(false);
+    if (!ids.length) return IA.toast(t('اختر فحصًا واحدًا على الأقل.', 'Choose at least one check.'), 'bad');
+    var X = ctx(), queue = ids.slice(), active = 0;
+    ids.forEach(function (id) { S.status[id] = 'run'; }); renderChecks();
+    return new Promise(function (done) {
+      function next() {
+        if (!queue.length) { if (!active) done(); return; }
+        var id = queue.shift(); active++;
+        C[id](X).then(function (r) { r.at = new Date().toISOString(); S.results[id] = r; S.status[id] = 'ok'; })
+          .catch(function (e) { S.status[id] = 'err'; S.results[id] = { id: id, error: e.message || String(e) }; })
+          .then(function () { active--; renderChecks(); renderResults(); next(); });
+      }
+      for (var k = 0; k < 3; k++) next();
+    });
+  }
+
+  /* ================================================================ results */
+  var LV = { ok: ['جيد', 'Good'], warn: ['انتبه', 'Caution'], bad: ['خطر', 'Risk'], info: ['معلومة', 'Info'] };
+  var CONF = { global: ['تقدير من بيانات عالمية', 'Estimate from global data', 'idle'], local: ['بيانات محلية قريبة', 'Nearby local data', 'info'], field: ['يتطلب قياسًا ميدانيًا', 'Needs a field measurement', 'warn'] };
+  function renderResults() {
+    var ids = C.LIST.map(function (c) { return c.id; }).filter(function (id) { return S.results[id]; });
+    $('#finish').hidden = !ids.length;
+    if (!ids.length) { $('#results').innerHTML = ''; return; }
+    var sc = C.overall(S.results);
+    var head = '<div class="score-box"><div class="ring" style="--v:' + (sc || 0) + '"><div class="num">' + (sc == null ? '—' : sc) + '</div></div><div><b style="font-size:17px">' + t('الدرجة العامة', 'Overall score') + '</b><p>' + t('محسوبة من الفحوصات المكتملة فقط، بحسب وزن كل فحص.', 'Computed from the completed checks only, by the weight of each check.') + '</p></div></div>';
+    $('#results').innerHTML = head + ids.map(card).join('');
+    bindResults();
+  }
+  function card(id) {
+    var r = S.results[id];
+    if (r.error) return '<div class="res"><div class="res-h"><h3>' + esc(C.name(id)) + '</h3><span class="pill bad">' + t('تعذّر', 'Failed') + '</span></div><div class="res-b"><p>' + esc(r.error) + '</p><div><button class="btn sm" data-run="' + id + '">' + t('أعد المحاولة', 'Try again') + '</button></div></div></div>';
+    var lv = LV[r.level] || LV.info, cf = CONF[r.conf] || CONF.global;
+    var h = '<div class="res" data-res="' + id + '"><div class="res-h"><h3>' + esc(C.name(id)) + '</h3><span class="pill ' + r.level + '">' + t(lv[0], lv[1]) + (r.score != null ? ' · <span class="num">' + r.score + '</span>' : '') + '</span></div><div class="res-b"><p>' + esc(r.summary) + '</p>';
+    if (r.rows && r.rows.length) h += '<div class="kv">' + r.rows.map(function (x) { return '<div><span>' + esc(x[0]) + '</span><span>' + (x[2] ? '<span class="pill ' + x[2] + '">' + esc(x[1]) + '</span>' : esc(x[1])) + '</span></div>'; }).join('') + '</div>';
+    if (id === 'services') h += svcList(r);
+    if (id === 'history' && r.data && r.data.wayback && r.data.wayback.length) h += '<div class="yr"><span class="small">' + t('صورة', 'Image') + '</span><input type="range" id="wbR" min="0" max="' + (r.data.wayback.length - 1) + '" value="' + (r.data.wayback.length - 1) + '"><span class="num small" id="wbD">' + r.data.wayback[r.data.wayback.length - 1].date + '</span></div><div class="row-btns"><button class="btn sm" id="wbOn">' + t('اعرض صورة هذا التاريخ على الخريطة', 'Show this date on the map') + '</button><button class="btn sm" id="wbOff">' + t('الصورة الحالية', 'Current image') + '</button></div>';
+    if (id === 'water' && (!r.data || !r.data.wells.length)) h += '<div><button class="btn sm accent" data-field="resistivity">' + t('اطلب جسًّا كهربائيًا للمياه الجوفية', 'Request a resistivity sounding for groundwater') + '</button></div>';
+    if (r.note) h += '<p class="small mute">' + esc(r.note) + '</p>';
+    h += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ' + cf[2] + ' conf">' + t(cf[0], cf[1]) + '</span><span class="src ltr">' + esc(r.src || '') + '</span></div></div></div>';
+    return h;
+  }
+  var VS = { mapped: ['مسجّل، لم يُتحقق منه', 'On record, unverified'], sat: ['متحقق بالقمر الصناعي', 'Verified by satellite'], field: ['متحقق ميدانيًا', 'Verified on site'], satnew: ['رُصد بالقمر الصناعي، يحتاج تأكيدًا ميدانيًا', 'Spotted by satellite, needs site check'], absent: ['غير موجود', 'Not there'] };
+  function svcList(r) {
+    var it = r.data.items;
+    var h = '<div class="row-btns"><button class="btn sm" id="svcShow">' + t('اعرض المنشآت على الخريطة', 'Show places on the map') + '</button>' + (staff() ? '<button class="btn sm" id="svcAdd">' + t('أضف منشأة رصدتها من الصورة', 'Add a place seen on the image') + '</button>' : '') + '</div>';
+    if (!it.length) return h + '<p class="mute small">' + t('لا توجد منشآت مسجلة ضمن النطاق. افحص الصورة يدويًا وأضف ما تراه.', 'No places on record in the radius. Inspect the image and add what you see.') + '</p>';
+    return h + '<div class="svc">' + it.slice(0, 150).map(function (x, i) { var c = C.CAT[x.cat] || ['', '', '#888']; return '<div class="svc-i"><span class="dot" style="background:' + c[2] + '"></span><span>' + esc(C.catName(x.cat)) + (x.name ? ' · ' + esc(x.name) : '') + '<br><span class="mute">' + C.m(x.d) + '</span></span><select data-si="' + i + '"' + (staff() ? '' : ' disabled') + '>' + Object.keys(VS).map(function (k) { return '<option value="' + k + '"' + (x.status === k ? ' selected' : '') + '>' + t(VS[k][0], VS[k][1]) + '</option>'; }).join('') + '</select></div>'; }).join('') + '</div>';
+  }
+  function bindResults() {
+    $$('#results [data-run]').forEach(function (b) { b.addEventListener('click', function () { runChecks([b.dataset.run]); }); });
+    $$('#results [data-field]').forEach(function (b) { b.addEventListener('click', function () { openField(b.dataset.field); }); });
+    $$('#results [data-si]').forEach(function (s) { s.addEventListener('change', function () { var r = S.results.services; r.data.items[+s.dataset.si].status = s.value; rescoreSvc(); }); });
+    var sh = $('#svcShow'); if (sh) sh.addEventListener('click', showSvc);
+    var ad = $('#svcAdd'); if (ad) ad.addEventListener('click', function () { if (S.drawing) setDraw(false); S.addPoi = true; map.getContainer().style.cursor = 'crosshair'; hint(t('انقر على موقع المنشأة التي تراها في الصورة.', 'Click the place you see on the image.')); });
+    var wr = $('#wbR'); if (wr) { var W = S.results.history.data.wayback; wr.addEventListener('input', function () { $('#wbD').textContent = W[+wr.value].date; }); $('#wbOn').addEventListener('click', function () { var e = W[+wr.value]; if (wbLayer) map.removeLayer(wbLayer); wbLayer = L.tileLayer(e.url, { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri World Imagery Wayback ' + e.date }).addTo(map); if (S.ring.length >= 3) map.fitBounds(L.latLngBounds(S.ring).pad(1.5)); }); $('#wbOff').addEventListener('click', function () { if (wbLayer) map.removeLayer(wbLayer); wbLayer = null; }); }
+  }
+  function rescoreSvc() { var r = S.results.services; var nr = C.scoreServices(ctx(), r.data.items, r.data.road); nr.at = r.at; S.results.services = nr; renderResults(); showSvc(); }
+  function showSvc() {
+    svcLayer.clearLayers(); var r = S.results.services; if (!r || !r.data) return;
+    r.data.items.forEach(function (x) { if (x.status === 'absent') return; var c = C.CAT[x.cat] || ['', '', '#888'];
+      L.marker([x.lat, x.lon], { icon: L.divIcon({ className: '', html: '<div class="pin" style="background:' + c[2] + '">' + (x.status === 'mapped' ? '' : '✓') + '</div>', iconSize: [22, 22], iconAnchor: [11, 11] }) })
+        .bindPopup('<b>' + esc(C.catName(x.cat)) + '</b>' + (x.name ? '<br>' + esc(x.name) : '') + '<br>' + C.m(x.d) + '<br><small>' + t(VS[x.status][0], VS[x.status][1]) + '</small>').addTo(svcLayer); });
+    map.fitBounds(L.latLng(G.centroid(S.ring)).toBounds(S.radius * 2000));
+  }
+  function addPoiAt(ll) {
+    S.addPoi = false; map.getContainer().style.cursor = ''; hint('');
+    var r = S.results.services; if (!r) return;
+    var box = document.createElement('div'); box.className = 'card'; box.style.display = 'grid'; box.style.gap = '10px';
+    box.innerHTML = '<b>' + t('منشأة رُصدت من صورة القمر الصناعي', 'Place spotted on the satellite image') + '</b><label class="f"><span>' + t('النوع', 'Type') + '</span><select class="in" id="npC">' + Object.keys(C.CAT).filter(function (k) { return k !== 'college'; }).map(function (k) { return '<option value="' + k + '">' + esc(C.catName(k)) + '</option>'; }).join('') + '</select></label><label class="f"><span>' + t('الاسم أو الوصف', 'Name or description') + '</span><input class="in" id="npN"></label><div class="row-btns"><button class="btn primary sm" id="npOk">' + t('أضف', 'Add') + '</button><button class="btn sm" id="npX">' + t('إلغاء', 'Cancel') + '</button></div>';
+    var host = $('[data-res="services"] .res-b'); host.insertBefore(box, host.firstChild); box.scrollIntoView({ block: 'nearest' });
+    $('#npX').onclick = function () { box.remove(); };
+    $('#npOk').onclick = function () { var c = G.centroid(S.ring); r.data.items.push({ id: 'sat-' + Date.now(), cat: $('#npC').value, name: $('#npN').value.trim(), lat: ll.lat, lon: ll.lng, d: G.dist(c, [ll.lat, ll.lng]), status: 'satnew', by: S.user.username }); r.data.items.sort(function (a, b) { return a.d - b.d; }); rescoreSvc(); };
+  }
+
+  /* ================================================================ save, report, field request */
+  function compactResults() {
+    var o = {}; Object.keys(S.results).forEach(function (k) { var r = S.results[k]; if (r.error) return; var c = { level: r.level, score: r.score, summary: r.summary, rows: r.rows, conf: r.conf, src: r.src, note: r.note || '', at: r.at };
+      if (k === 'services') c.items = r.data.items.slice(0, 120).map(function (x) { return [x.cat, x.name, +x.lat.toFixed(6), +x.lon.toFixed(6), Math.round(x.d), x.status]; });
+      o[k] = c; }); return o;
+  }
+  function plotPayload() { var c = G.centroid(S.ring); return { id: S.plotId, name: $('#pName').value.trim() || t('قطعة بلا اسم', 'Unnamed plot'), ring: S.ring.map(function (p) { return [+p[0].toFixed(7), +p[1].toFixed(7)]; }), area: Math.round(G.area(S.ring)), lat: +c[0].toFixed(6), lon: +c[1].toFixed(6), radiusKm: S.radius }; }
+  $('#bSave').addEventListener('click', function () {
+    if (S.ring.length < 3) return; var b = this; b.disabled = true;
+    IA.api('plots.save', plotPayload()).then(function (p) { S.plotId = p.id;
+      return IA.api('reports.save', { plotId: p.id, score: C.overall(S.results), results: compactResults(), notes: $('#notes').value.trim(), radiusKm: S.radius });
+    }).then(function (r) { S.reportId = r.id; IA.toast(t('حُفظت القطعة والتقرير.', 'Plot and report saved.'), 'ok'); })
+      .catch(function (e) { IA.toast(e.message, 'bad'); }).then(function () { b.disabled = false; });
+  });
+  $('#bReport').addEventListener('click', function () {
+    var rep = { id: S.reportId, plot: plotPayload(), score: C.overall(S.results), results: compactResults(), notes: $('#notes').value.trim(), by: S.user.name || S.user.username, at: new Date().toISOString(), lang: IA.lang };
+    IA.store.set('ia_report_draft', rep);
+    window.open('report.html' + (S.reportId ? '?id=' + encodeURIComponent(S.reportId) : '?draft=1'), '_blank');
+  });
+  $('#bField').addEventListener('click', function () { openField(''); });
+  function openField(kind) { S.fieldKind = kind; go('field'); }
+
+  /* ================================================================ my plots */
+  function loadPlots() {
+    var box = $('#plotList'); box.innerHTML = '<div class="empty"><span class="spin"></span></div>';
+    IA.api('plots.list').then(function (list) {
+      if (!list.length) { box.innerHTML = '<div class="empty">' + t('لا توجد قطع محفوظة بعد.', 'No saved plots yet.') + '</div>'; return; }
+      box.innerHTML = list.map(function (p) { return '<div class="item"><div><h3>' + esc(p.name) + '</h3><div class="mute num">' + F(+p.area, 0) + t(' م² · ', ' m² · ') + esc(String(p.created).slice(0, 10)) + (p.score !== '' && p.score != null ? t(' · الدرجة ', ' · score ') + esc(p.score) : '') + (p.owner && p.owner !== S.user.username ? ' · ' + esc(p.owner) : '') + '</div></div><div class="row-btns"><button class="btn sm primary" data-open="' + esc(p.id) + '">' + t('افتح', 'Open') + '</button>' + (p.reportId ? '<a class="btn sm" target="_blank" href="report.html?id=' + encodeURIComponent(p.reportId) + '">' + t('التقرير', 'Report') + '</a>' : '') + '</div></div>'; }).join('');
+      $$('[data-open]', box).forEach(function (b) { b.addEventListener('click', function () { openPlot(list.filter(function (p) { return p.id === b.dataset.open; })[0]); }); });
+    }).catch(function (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+  function openPlot(p) {
+    S.plotId = p.id; S.ring = JSON.parse(p.ring); $('#pName').value = p.name; S.radius = +p.radiusKm || 5; S.results = {}; S.reportId = p.reportId || '';
+    C.LIST.forEach(function (c) { S.status[c.id] = 'idle'; });
+    $$('#radius .chip').forEach(function (x) { x.classList.toggle('on', +x.dataset.r === S.radius); });
+    go('check'); plotChanged(true);
+    if (p.reportId) IA.api('reports.get', { id: p.reportId }).then(function (r) {
+      var res = r.results || {}; Object.keys(res).forEach(function (k) { var x = res[k]; S.results[k] = { id: k, level: x.level, score: x.score, summary: x.summary, rows: x.rows, conf: x.conf, src: x.src, note: x.note, at: x.at, data: k === 'services' ? { items: (x.items || []).map(function (a) { return { cat: a[0], name: a[1], lat: a[2], lon: a[3], d: a[4], status: a[5] }; }), road: { d: Infinity } } : {} }; S.status[k] = 'ok'; });
+      $('#notes').value = r.notes || ''; renderChecks(); renderResults();
+    }).catch(function () {}); else { renderChecks(); renderResults(); }
+  }
+
+  /* ================================================================ lab analysis */
+  function renderLab() {
+    var pg = $('#labPage');
+    pg.innerHTML = '<h1>' + t('التحليل المختبري لعينة التربة', 'Soil sample lab analysis') + '</h1><p class="lead">' + t('أدخل نتائج المختبر كما في ورقة النتائج. يُقرأ كل رقم وفق معياره المنشور، وما ليس له معيار منشور يُسجَّل لمراجعة المختص.', 'Enter the results as printed on the lab sheet. Each value is read against its published standard; values without one are recorded for the specialist.') + '</p>' +
+      '<form class="card" id="labF" style="display:grid;gap:14px"><div class="grid3"><label class="f"><span>' + t('القطعة', 'Plot') + '</span><select class="in" id="lbPlot"><option value="">' + t('— بدون قطعة —', '— no plot —') + '</option></select></label><label class="f"><span>' + t('رقم العينة', 'Sample number') + '</span><input class="in" id="lbS"></label><label class="f"><span>' + t('عمق العينة (سم)', 'Sample depth (cm)') + '</span><input class="in num ltr" id="lbD" type="number" min="0"></label></div>' +
+      '<div class="grid2"><label class="f"><span>' + t('المختبر', 'Laboratory') + '</span><input class="in" id="lbL"></label><label class="f"><span>' + t('تاريخ النتيجة', 'Result date') + '</span><input class="in ltr" id="lbT" type="date" value="' + IA.today() + '"></label></div>' +
+      '<div class="grid3">' + LAB.FIELDS.map(function (f) { return '<label class="f"><span>' + esc(t(f[1], f[2])) + (f[3] ? ' (' + f[3] + ')' : '') + '</span><input class="in num ltr" type="number" step="' + f[4] + '" data-lab="' + f[0] + '"></label>'; }).join('') + '</div>' +
+      '<div class="row-btns"><button class="btn primary">' + t('اقرأ النتائج واحفظها', 'Read and save the results') + '</button></div></form><div id="labOut"></div><h2 style="margin:8px 0 0;font-size:20px">' + t('تحاليل سابقة', 'Earlier analyses') + '</h2><div class="list" id="labList"></div>';
+    IA.api('plots.list').then(function (list) { $('#lbPlot').innerHTML += list.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === S.plotId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join(''); }).catch(function () {});
+    $('#labF').addEventListener('submit', function (e) {
+      e.preventDefault(); var v = {}; $$('[data-lab]').forEach(function (i) { v[i.dataset.lab] = i.value; });
+      var ev = LAB.evaluate(v); if (!ev.rows.length) return IA.toast(t('أدخل قيمة واحدة على الأقل.', 'Enter at least one value.'), 'bad');
+      $('#labOut').innerHTML = labTable(ev);
+      IA.api('labs.save', { plotId: $('#lbPlot').value, sample: $('#lbS').value, depth: $('#lbD').value, lab: $('#lbL').value, date: $('#lbT').value, values: v, evaluation: ev.rows.map(function (r) { return [r.key, r.value, r.cls, r.level]; }), level: ev.level })
+        .then(function () { IA.toast(t('حُفظ التحليل.', 'Analysis saved.'), 'ok'); labList(); }).catch(function (x) { IA.toast(x.message, 'bad'); });
+    });
+    labList();
+  }
+  function labTable(ev) {
+    return '<div class="card lab-out" style="display:grid;gap:12px"><h3>' + t('القراءة وفق المعايير', 'Reading against the standards') + '</h3><div class="kv">' + ev.rows.map(function (r) { return '<div><span><b>' + esc(LAB.label(r.key)) + '</b><br><span class="num">' + esc(r.value) + '</span><br><span class="small mute">' + esc(r.meaning) + '</span></span><span><span class="pill ' + r.level + '">' + esc(r.cls) + '</span><br><span class="src ltr">' + esc(r.src) + '</span></span></div>'; }).join('') + '</div><p class="small mute">' + t('هذه قراءة فنية للأرقام؛ قرار تصميم الأساس يعود لمهندس التربة.', 'This is a technical reading of the numbers; the foundation design decision rests with the geotechnical engineer.') + '</p></div>';
+  }
+  function labList() {
+    var box = $('#labList'); if (!box) return;
+    IA.api('labs.list').then(function (list) {
+      box.innerHTML = list.length ? list.map(function (x) { return '<div class="item"><div><h3>' + esc(x.sample || t('عينة', 'Sample')) + (x.plotName ? ' · ' + esc(x.plotName) : '') + '</h3><div class="mute">' + esc(x.lab || '') + ' · ' + esc(String(x.date).slice(0, 10)) + '</div></div><span class="pill ' + esc(x.level) + '">' + esc(LV[x.level] ? t(LV[x.level][0], LV[x.level][1]) : x.level) + '</span></div>'; }).join('') : '<div class="empty">' + t('لا توجد تحاليل بعد.', 'No analyses yet.') + '</div>';
+    }).catch(function (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  /* ================================================================ field requests */
+  var SVC = { gps: ['مسح حدود القطعة بجهاز GPS', 'GPS survey of the plot boundary'], visit: ['زيارة موقع وتحقق من الخدمات المحيطة', 'Site visit and check of the services around'], sample: ['أخذ عينة تربة وتحليلها مختبريًا', 'Soil sampling and lab analysis'], resistivity: ['جسّ كهربائي للمياه الجوفية', 'Resistivity sounding for groundwater'], full: ['فحص ميداني شامل', 'Full field inspection'] };
+  var FST = { new: ['جديد', 'New', 'info'], scheduled: ['مجدول', 'Scheduled', 'warn'], done: ['منجز', 'Done', 'ok'], cancelled: ['ملغى', 'Cancelled', 'idle'] };
+  function renderField() {
+    var pg = $('#fieldPage');
+    pg.innerHTML = '<h1>' + t('الطلبات الميدانية', 'Field requests') + '</h1><p class="lead">' + t('ما لا يُحسم عن بُعد يذهب إليه فريق افحص أرضي. كل خدمة تُطلب وحدها.', 'What cannot be settled remotely, the Ifhas Ardhi team visits. Each service is ordered on its own.') + '</p>' +
+      '<form class="card" id="fF" style="display:grid;gap:14px"><div class="grid2"><label class="f"><span>' + t('الخدمة', 'Service') + '</span><select class="in" id="fS">' + Object.keys(SVC).map(function (k) { return '<option value="' + k + '"' + (S.fieldKind === k ? ' selected' : '') + '>' + esc(t(SVC[k][0], SVC[k][1])) + '</option>'; }).join('') + '</select></label><label class="f"><span>' + t('القطعة', 'Plot') + '</span><select class="in" id="fP"><option value="">' + t('— قطعة غير محفوظة —', '— unsaved plot —') + '</option></select></label></div>' +
+      '<div class="grid2"><label class="f"><span>' + t('هاتف التواصل', 'Contact phone') + '</span><input class="in ltr" id="fT" inputmode="tel" autocomplete="tel"></label><label class="f"><span>' + t('الموقع أو العنوان', 'Location or address') + '</span><input class="in" id="fA"></label></div>' +
+      '<label class="f"><span>' + t('ملاحظات', 'Notes') + '</span><textarea class="in" id="fN"></textarea></label><div class="row-btns"><button class="btn primary">' + t('أرسل الطلب', 'Send the request') + '</button></div></form><h2 style="margin:8px 0 0;font-size:20px">' + t('الطلبات', 'Requests') + '</h2><div class="list" id="fList"></div>';
+    S.fieldKind = '';
+    if (S.ring.length >= 3) { var c = G.centroid(S.ring); $('#fA').value = c[0].toFixed(6) + ', ' + c[1].toFixed(6); }
+    IA.api('plots.list').then(function (list) { $('#fP').innerHTML += list.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === S.plotId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join(''); }).catch(function () {});
+    $('#fF').addEventListener('submit', function (e) {
+      e.preventDefault(); if (!$('#fT').value.trim()) return IA.toast(t('أضف رقم هاتف للتواصل.', 'Add a contact phone.'), 'bad');
+      IA.api('field.request', { service: $('#fS').value, plotId: $('#fP').value, phone: $('#fT').value.trim(), address: $('#fA').value.trim(), notes: $('#fN').value.trim() })
+        .then(function () { IA.toast(t('أُرسل الطلب، وسيتصل بك الفريق.', 'Request sent; the team will call you.'), 'ok'); $('#fN').value = ''; fieldList(); }).catch(function (x) { IA.toast(x.message, 'bad'); });
+    });
+    fieldList();
+  }
+  function fieldList() {
+    var box = $('#fList'); if (!box) return;
+    IA.api('field.list').then(function (list) {
+      box.innerHTML = list.length ? list.map(function (x) { var st = FST[x.status] || FST.new; return '<div class="item"><div><h3>' + esc(SVC[x.service] ? t(SVC[x.service][0], SVC[x.service][1]) : x.service) + '</h3><div class="mute">' + esc(String(x.created).slice(0, 10)) + ' · ' + esc(x.username) + ' · <span class="ltr">' + esc(x.phone) + '</span>' + (x.address ? ' · ' + esc(x.address) : '') + (x.notes ? '<br>' + esc(x.notes) : '') + '</div></div>' + (staff() ? '<select class="in" style="height:36px;width:auto" data-fst="' + esc(x.id) + '">' + Object.keys(FST).map(function (k) { return '<option value="' + k + '"' + (x.status === k ? ' selected' : '') + '>' + t(FST[k][0], FST[k][1]) + '</option>'; }).join('') + '</select>' : '<span class="pill ' + st[2] + '">' + t(st[0], st[1]) + '</span>') + '</div>'; }).join('') : '<div class="empty">' + t('لا توجد طلبات بعد.', 'No requests yet.') + '</div>';
+      $$('[data-fst]', box).forEach(function (s) { s.addEventListener('change', function () { IA.api('field.update', { id: s.dataset.fst, status: s.value }).then(function () { IA.toast(t('حُدّثت الحالة.', 'Status updated.'), 'ok'); }).catch(function (e) { IA.toast(e.message, 'bad'); }); }); });
+    }).catch(function (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  /* ================================================================ wells */
+  function renderWells() {
+    var pg = $('#wellsPage');
+    pg.innerHTML = '<h1>' + t('قاعدة الآبار', 'Well records') + '</h1><p class="lead">' + t('كل بئر تُسجَّل هنا تقوّي فحص المياه الجوفية لكل القطع القريبة منها. الآبار التي يقيسها الفريق تُعلَّم بأنها متحقق منها.', 'Every well recorded here strengthens the groundwater check for all nearby plots. Wells measured by the team are marked verified.') + '</p>' +
+      '<form class="card" id="wF" style="display:grid;gap:14px"><div class="grid3"><label class="f"><span>' + t('خط العرض', 'Latitude') + '</span><input class="in num ltr" id="wLa" type="number" step="0.000001" required></label><label class="f"><span>' + t('خط الطول', 'Longitude') + '</span><input class="in num ltr" id="wLo" type="number" step="0.000001" required></label><label class="f"><span>' + t('تاريخ القياس', 'Measurement date') + '</span><input class="in ltr" id="wDt" type="date" value="' + IA.today() + '"></label></div>' +
+      '<div class="grid3"><label class="f"><span>' + t('عمق البئر (م)', 'Well depth (m)') + '</span><input class="in num ltr" id="wDp" type="number" step="0.1"></label><label class="f"><span>' + t('منسوب الماء تحت السطح (م)', 'Water level below ground (m)') + '</span><input class="in num ltr" id="wWl" type="number" step="0.1"></label><label class="f"><span>' + t('نوعية الماء (مثال: EC أو عذب/مالح)', 'Water quality (e.g. EC or fresh/saline)') + '</span><input class="in" id="wQ"></label></div>' +
+      '<label class="f"><span>' + t('مصدر المعلومة', 'Source of the information') + '</span><input class="in" id="wS" placeholder="' + esc(t('قياس الفريق، صاحب البئر، شركة حفر، دراسة منشورة…', 'Team measurement, well owner, drilling company, published study…')) + '"></label>' +
+      '<div class="row-btns"><button class="btn primary">' + t('سجّل البئر', 'Record the well') + '</button><button class="btn" type="button" id="wHere">' + t('استخدم مركز القطعة الحالية', 'Use the current plot centre') + '</button></div></form><div class="tbl-wrap card" style="padding:0"><table class="tbl"><thead><tr><th>' + t('الموقع', 'Location') + '</th><th>' + t('العمق', 'Depth') + '</th><th>' + t('المنسوب', 'Level') + '</th><th>' + t('النوعية', 'Quality') + '</th><th>' + t('المصدر', 'Source') + '</th><th>' + t('التاريخ', 'Date') + '</th></tr></thead><tbody id="wList"></tbody></table></div>';
+    $('#wHere').addEventListener('click', function () { if (S.ring.length < 3) return IA.toast(t('لا توجد قطعة محددة.', 'No plot is marked.'), 'bad'); var c = G.centroid(S.ring); $('#wLa').value = c[0].toFixed(6); $('#wLo').value = c[1].toFixed(6); });
+    $('#wF').addEventListener('submit', function (e) {
+      e.preventDefault();
+      IA.api('wells.add', { lat: +$('#wLa').value, lon: +$('#wLo').value, depth_m: $('#wDp').value, water_level_m: $('#wWl').value, quality: $('#wQ').value.trim(), source: $('#wS').value.trim(), date: $('#wDt').value })
+        .then(function () { IA.toast(t('سُجّلت البئر.', 'Well recorded.'), 'ok'); wellList(); }).catch(function (x) { IA.toast(x.message, 'bad'); });
+    });
+    wellList();
+  }
+  function wellList() {
+    IA.api('wells.list').then(function (list) {
+      $('#wList').innerHTML = list.length ? list.map(function (x) { return '<tr><td class="ltr num">' + (+x.lat).toFixed(5) + ', ' + (+x.lon).toFixed(5) + '</td><td class="num">' + esc(x.depth_m) + '</td><td class="num">' + esc(x.water_level_m) + '</td><td>' + esc(x.quality) + '</td><td>' + esc(x.source) + (x.verified === true || x.verified === 'TRUE' ? ' <span class="pill ok">' + t('متحقق', 'verified') + '</span>' : '') + '</td><td class="num">' + esc(String(x.date).slice(0, 10)) + '</td></tr>'; }).join('') : '<tr><td colspan="6" class="mute">' + t('لا توجد آبار مسجلة بعد.', 'No wells recorded yet.') + '</td></tr>';
+    }).catch(function (e) { $('#wList').innerHTML = '<tr><td colspan="6">' + esc(e.message) + '</td></tr>'; });
+  }
+
+  /* ================================================================ users (admin) */
+  function renderUsers() {
+    var pg = $('#usersPage');
+    pg.innerHTML = '<h1>' + t('المستخدمون', 'Users') + '</h1><p class="lead">' + t('الحسابات تُنشأ من هنا فقط. المكتب يفحص ويحفظ ويطلب؛ المختص يتحقق من المنشآت ويحدّث الطلبات؛ المدير يدير الحسابات.', 'Accounts are created here only. An office checks, saves and orders; a specialist verifies places and updates requests; an admin manages accounts.') + '</p>' +
+      '<form class="card" id="uF" style="display:grid;gap:14px"><div class="grid3"><label class="f"><span>' + t('اسم المستخدم (إنجليزي)', 'Username (Latin)') + '</span><input class="in ltr" id="uU" required pattern="[a-z0-9_.]{3,24}" autocapitalize="none"></label><label class="f"><span>' + t('الاسم الظاهر', 'Display name') + '</span><input class="in" id="uN" required></label><label class="f"><span>' + t('الدور', 'Role') + '</span><select class="in" id="uR"><option value="office">' + t('مكتب', 'Office') + '</option><option value="staff">' + t('مختص', 'Specialist') + '</option><option value="admin">' + t('مدير', 'Admin') + '</option></select></label></div>' +
+      '<div class="grid2"><label class="f"><span>' + t('كلمة المرور (8 أحرف على الأقل)', 'Password (at least 8 characters)') + '</span><input class="in ltr" id="uP" required minlength="8"></label><label class="f"><span>' + t('الهاتف', 'Phone') + '</span><input class="in ltr" id="uT"></label></div><div class="row-btns"><button class="btn primary">' + t('أنشئ الحساب', 'Create the account') + '</button></div></form><div class="list" id="uList"></div>';
+    $('#uF').addEventListener('submit', function (e) {
+      e.preventDefault();
+      IA.api('users.create', { username: $('#uU').value.trim().toLowerCase(), name: $('#uN').value.trim(), role: $('#uR').value, password: $('#uP').value, phone: $('#uT').value.trim() })
+        .then(function () { IA.toast(t('أُنشئ الحساب.', 'Account created.'), 'ok'); $('#uF').reset(); userList(); }).catch(function (x) { IA.toast(x.message, 'bad'); });
+    });
+    userList();
+  }
+  function userList() {
+    IA.api('users.list').then(function (list) {
+      $('#uList').innerHTML = list.map(function (u) { var on = u.active === true || u.active === 'TRUE'; return '<div class="item"><div><h3>' + esc(u.name) + ' <span class="mute ltr">@' + esc(u.username) + '</span></h3><div class="mute">' + roleName(u.role) + ' · ' + t('آخر دخول ', 'last sign-in ') + esc(String(u.lastLogin || '—').slice(0, 16)) + '</div></div><div class="row-btns"><span class="pill ' + (on ? 'ok' : 'idle') + '">' + (on ? t('فعّال', 'Active') : t('موقوف', 'Disabled')) + '</span>' + (u.username !== S.user.username ? '<button class="btn sm" data-tg="' + esc(u.username) + '" data-on="' + (on ? 0 : 1) + '">' + (on ? t('أوقف', 'Disable') : t('فعّل', 'Enable')) + '</button>' : '') + '<button class="btn sm" data-pw="' + esc(u.username) + '">' + t('كلمة مرور جديدة', 'New password') + '</button></div></div>'; }).join('');
+      $$('[data-tg]').forEach(function (b) { b.addEventListener('click', function () { IA.api('users.setActive', { username: b.dataset.tg, active: b.dataset.on === '1' }).then(userList).catch(function (e) { IA.toast(e.message, 'bad'); }); }); });
+      $$('[data-pw]').forEach(function (b) { b.addEventListener('click', function () {
+        var row = b.closest('.item'), f = document.createElement('div'); f.className = 'row-btns'; f.style.gridColumn = '1/-1';
+        f.innerHTML = '<input class="in ltr" style="max-width:240px" minlength="8" placeholder="' + esc(t('كلمة المرور الجديدة', 'New password')) + '"><button class="btn sm primary">' + t('احفظ', 'Save') + '</button>'; row.appendChild(f);
+        f.querySelector('button').onclick = function () { var v = f.querySelector('input').value; if (v.length < 8) return IA.toast(t('8 أحرف على الأقل.', 'At least 8 characters.'), 'bad'); IA.api('users.setPassword', { username: b.dataset.pw, password: v }).then(function () { IA.toast(t('تغيّرت كلمة المرور.', 'Password changed.'), 'ok'); f.remove(); }).catch(function (e) { IA.toast(e.message, 'bad'); }); };
+      }); });
+    }).catch(function (e) { $('#uList').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+})();

@@ -1,0 +1,98 @@
+/* افحص أرضي — Ifhas Ardhi · design tokens and components */
+@font-face{font-family:"Plex Arabic";src:url(../fonts/plex-arabic-regular.woff) format("woff");font-weight:400;font-display:swap}
+@font-face{font-family:"Plex Arabic";src:url(../fonts/plex-arabic-medium.woff) format("woff");font-weight:500;font-display:swap}
+@font-face{font-family:"Plex Arabic";src:url(../fonts/plex-arabic-semibold.woff) format("woff");font-weight:600;font-display:swap}
+@font-face{font-family:"Plex Arabic";src:url(../fonts/plex-arabic-bold.woff) format("woff");font-weight:700;font-display:swap}
+@font-face{font-family:Manrope;src:url(../fonts/manrope-var.woff) format("woff");font-weight:200 800;font-display:swap}
+
+:root{
+  --ink:#0F1A16;--ink-2:#3E4B45;--ink-3:#6A7570;
+  --bg:#F7F7F4;--surface:#FFFFFF;--surface-2:#F0F1EC;--line:#E2E4DD;--line-2:#CDD1C7;
+  --green-900:#072A20;--green-800:#0B3D2E;--green-700:#0E5A43;--green-600:#13775A;--green-500:#1F8A64;--green-100:#E3F1EA;
+  --clay-600:#C25E2A;--clay-500:#E07A3F;--clay-100:#FBEBDF;
+  --sky-600:#2C6E9B;--sky-100:#E4EFF6;
+  --ok:#1F8A4C;--warn:#C27A12;--bad:#B23A2E;
+  --ok-bg:#E5F3EA;--warn-bg:#FBF1DE;--bad-bg:#F8E3E0;
+  --r:14px;--r-sm:10px;
+  --shadow:0 1px 2px rgba(15,26,22,.06),0 8px 24px rgba(15,26,22,.06);
+  --font:"Plex Arabic",Manrope,system-ui,sans-serif;
+  --gut:max(5vw,16px);
+}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 var(--font);overflow-x:clip}
+html[lang=en] body{--font:Manrope,"Plex Arabic",system-ui,sans-serif;font-family:var(--font)}
+img,svg{max-width:100%}
+a{color:var(--green-700)}
+button,input,select,textarea{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.ltr{direction:ltr;unicode-bidi:isolate}
+.wrap{max-width:1200px;margin:0 auto;padding-left:max(var(--gut),env(safe-area-inset-left,0px));padding-right:max(var(--gut),env(safe-area-inset-right,0px))}
+.num{font-variant-numeric:tabular-nums}
+.mute{color:var(--ink-3)}
+.small{font-size:13px}
+
+/* brand */
+.brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:inherit}
+.brand img{width:38px;height:38px;border-radius:10px}
+.brand b{font-weight:700;font-size:19px;letter-spacing:-.01em;line-height:1}
+.brand small{display:block;font:600 10.5px/1 Manrope,sans-serif;letter-spacing:.14em;color:var(--clay-500);margin-top:4px;direction:ltr;text-align:start}
+.on-dark .brand small{color:var(--clay-500)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);font-weight:600;font-size:15px;cursor:pointer;text-decoration:none;color:var(--ink);white-space:nowrap;transition:background .15s,border-color .15s,transform .1s}
+.btn:hover{background:var(--surface-2)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible,.chip:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--clay-500);outline-offset:2px}
+.btn.primary{background:var(--green-700);border-color:var(--green-700);color:#fff}
+.btn.primary:hover{background:var(--green-600)}
+.btn.accent{background:var(--clay-500);border-color:var(--clay-500);color:#fff}
+.btn.accent:hover{background:var(--clay-600)}
+.btn.ghost-dark{background:transparent;border-color:rgba(255,255,255,.28);color:#fff}
+.btn.ghost-dark:hover{background:rgba(255,255,255,.08)}
+.btn.sm{height:36px;padding:0 12px;font-size:14px;border-radius:10px}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+.lang-btn{width:44px;padding:0;font-family:Manrope,sans-serif;font-weight:700}
+
+/* forms */
+label.f{display:grid;gap:6px;font-size:14px;font-weight:600}
+label.f span{font-weight:400;color:var(--ink-3);font-size:13px}
+.in{width:100%;height:46px;border:1px solid var(--line-2);border-radius:11px;background:var(--surface);padding:0 13px;font-size:16px}
+textarea.in{height:auto;min-height:96px;padding:11px 13px;resize:vertical}
+select.in{padding-inline-end:8px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:600px){.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+
+/* chips */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line-2);background:var(--surface);border-radius:999px;padding:6px 14px;font-size:14px;cursor:pointer;white-space:nowrap}
+.chip.on{background:var(--green-800);border-color:var(--green-800);color:#fff}
+
+/* status pills */
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.bad{background:var(--bad-bg);color:var(--bad)}
+.pill.info{background:var(--sky-100);color:var(--sky-600)}
+.pill.idle{background:var(--surface-2);color:var(--ink-3)}
+
+/* cards */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.card h3{margin:0 0 6px;font-size:17px;line-height:1.35}
+
+/* toast */
+.toasts{position:fixed;inset-inline:0;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:grid;justify-items:center;gap:8px;z-index:9999;pointer-events:none;padding:0 16px}
+.toast{background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;max-width:520px;box-shadow:var(--shadow)}
+.toast.bad{background:var(--bad)}.toast.ok{background:var(--green-700)}
+
+/* spinner */
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-inline-end-color:transparent;display:inline-block;animation:sp .8s linear infinite;vertical-align:-3px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
+
+/* tables */
+.tbl-wrap{overflow-x:auto}
+table.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+.tbl th{font-weight:600;color:var(--ink-2);background:var(--surface-2);white-space:nowrap}

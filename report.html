@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>تقرير فحص الأرض — افحص أرضي</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="assets/img/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/main.css">
+<style>
+body{background:#E9EBE6}
+.tools{display:flex;gap:8px;justify-content:center;padding:14px 16px}
+.sheet{background:#fff;max-width:820px;margin:0 auto 40px;padding:36px 40px;box-shadow:var(--shadow);border-radius:4px;display:grid;gap:22px}
+.rh{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;border-bottom:3px solid var(--green-800);padding-bottom:16px}
+.rh .brand img{width:46px;height:46px}
+.meta{font-size:13px;color:var(--ink-2);text-align:end}
+h1.title{margin:0;font-size:26px;line-height:1.25}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:20px;align-items:start}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.facts div{background:var(--surface-2);border-radius:8px;padding:8px 10px}
+.facts b{display:block;font-size:15px}.facts span{font-size:12px;color:var(--ink-3)}
+.sketch{border:1px solid var(--line);border-radius:8px}
+.score{display:flex;gap:16px;align-items:center;background:var(--green-800);color:#fff;border-radius:10px;padding:14px 16px}
+.score .ring{--v:0;width:78px;height:78px;border-radius:50%;background:conic-gradient(var(--clay-500) calc(var(--v)*1%),rgba(255,255,255,.18) 0);display:grid;place-items:center;flex:none}
+.score .ring div{width:60px;height:60px;border-radius:50%;background:var(--green-800);display:grid;place-items:center;font:700 22px/1 Manrope,sans-serif}
+.score p{margin:0;font-size:14px;color:rgba(255,255,255,.82)}
+.sec{break-inside:avoid;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.sec h2{margin:0;font-size:16px;display:flex;justify-content:space-between;gap:10px;align-items:center;background:var(--surface-2);padding:10px 14px}
+.sec .b{padding:12px 14px;display:grid;gap:8px;font-size:14px}
+.sec .b p{margin:0}
+.kv{display:grid;gap:4px}
+.kv div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;border-bottom:1px dashed var(--line);padding-bottom:4px}
+.kv div:last-child{border-bottom:0}
+.kv span:last-child{unicode-bidi:plaintext;text-align:end}
+.src{font-size:11.5px;color:var(--ink-3)}
+.foot{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px;align-items:end;border-top:1px solid var(--line);padding-top:14px;font-size:12.5px;color:var(--ink-2)}
+#qr img,#qr canvas{width:104px;height:104px}
+@media(max-width:640px){.sheet{padding:20px 16px}.top{grid-template-columns:minmax(0,1fr)}.rh{flex-direction:column}.meta{text-align:start}}
+@media print{body{background:#fff}.tools{display:none}.sheet{box-shadow:none;margin:0;max-width:none;padding:0}@page{size:A4;margin:14mm}}
+</style>
+</head>
+<body data-title-en="Land check report — Ifhas Ardhi">
+<div class="tools"><button class="btn primary" onclick="window.print()" data-en="Print / save as PDF">اطبع / احفظ PDF</button><button class="btn lang-btn" type="button">EN</button></div>
+<article class="sheet" id="sheet"><p class="mute"><span class="spin"></span></p></article>
+<script src="assets/vendor/qrcode/qrcode.min.js"></script>
+<script src="assets/js/common.js"></script>
+<script src="assets/js/checks.js"></script>
+<script>
+{
+  const t = IA.t, esc = IA.esc, F = IA.fmt, C = window.CHECKS, q = new URLSearchParams(location.search);
+  const LV = { ok: ['جيد', 'Good'], warn: ['انتبه', 'Caution'], bad: ['خطر', 'Risk'], info: ['معلومة', 'Info'] };
+  const CONF = { global: ['تقدير من بيانات عالمية', 'Estimate from global data'], local: ['بيانات محلية قريبة', 'Nearby local data'], field: ['يتطلب قياسًا ميدانيًا', 'Needs a field measurement'] };
+  let R = null;
+  function load() {
+    if (q.get('id')) return IA.api('reports.get', { id: q.get('id') }).then(r => ({ id: r.id, plot: r.plot, score: r.score, results: r.results, notes: r.notes, by: r.by, at: r.created }));
+    const d = IA.store.get('ia_report_draft', null); return d ? Promise.resolve(d) : Promise.reject(new Error(t('لا يوجد تقرير لعرضه.', 'There is no report to show.')));
+  }
+  function sketch(ring) {
+    if (!ring || ring.length < 3) return '';
+    const lat0 = ring.reduce((s, p) => s + p[0], 0) / ring.length, k = Math.cos(lat0 * Math.PI / 180);
+    const xy = ring.map(p => [(p[1]) * 111320 * k, -(p[0]) * 110574]);
+    const xs = xy.map(p => p[0]), ys = xy.map(p => p[1]), minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
+    const span = Math.max(maxx - minx, maxy - miny) || 1, W = 200, H = 200, pad = 34, s = (W - 2 * pad) / span;
+    const pts = xy.map(p => [pad + (p[0] - minx) * s + ((span - (maxx - minx)) * s) / 2, pad + (p[1] - miny) * s + ((span - (maxy - miny)) * s) / 2]);
+    const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].filter(v => v * s <= 70).pop() || 1, bar = nice * s;
+    return `<svg class="sketch" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Plot outline"><polygon points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="rgba(224,122,63,.22)" stroke="#0B3D2E" stroke-width="2" stroke-linejoin="round"/>${pts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="#E07A3F"/>`).join('')}<g transform="translate(${W - 18} 18)"><path d="M0 -10 5 6 0 2 -5 6z" fill="#0F1A16"/><text y="18" text-anchor="middle" font-size="10" font-family="Manrope" font-weight="700">N</text></g><g transform="translate(12 ${H - 14})" font-family="Manrope" font-size="9.5" direction="ltr" style="unicode-bidi:bidi-override"><path d="M0 0h${bar.toFixed(1)}" stroke="#0F1A16" stroke-width="2"/><path d="M0 -4v8M${bar.toFixed(1)} -4v8" stroke="#0F1A16"/><text x="${(bar / 2).toFixed(1)}" y="-6" text-anchor="middle">${nice} m</text></g></svg>`;
+  }
+  function render() {
+    if (!R) return; const p = R.plot || {}, ring = typeof p.ring === 'string' ? JSON.parse(p.ring) : p.ring, sc = R.score;
+    const order = C.LIST.map(c => c.id).filter(id => R.results && R.results[id]);
+    const verify = R.id ? location.origin + location.pathname.replace(/report\.html$/, '') + 'verify.html?id=' + encodeURIComponent(R.id) : '';
+    document.getElementById('sheet').innerHTML = `
+      <header class="rh"><span class="brand"><img src="assets/img/mark.svg" alt=""><span><b>${t('افحص أرضي', 'Ifhas Ardhi')}</b><small>IFHAS ARDHI</small></span></span>
+        <div class="meta">${t('تقرير فحص أرض', 'Land check report')}<br>${R.id ? '<span class="ltr">' + esc(R.id) + '</span>' : t('مسودة غير محفوظة', 'Unsaved draft')}<br>${esc(String(R.at || '').slice(0, 10))}</div></header>
+      <div class="top"><div style="display:grid;gap:12px"><h1 class="title">${esc(p.name || '')}</h1>
+        <div class="facts"><div><b class="num">${F(+p.area, 0)} ${t('م²', 'm²')}</b><span>${t('المساحة', 'Area')} · ${F(+p.area / 2500, 2)} ${t('دونم', 'dunam')}</span></div><div><b class="num ltr">${(+p.lat).toFixed(6)}, ${(+p.lon).toFixed(6)}</b><span>${t('مركز القطعة (WGS84)', 'Plot centre (WGS84)')}</span></div><div><b class="num">${F(+p.radiusKm, 1)} ${t('كم', 'km')}</b><span>${t('نطاق البحث حول القطعة', 'Search radius around the plot')}</span></div><div><b>${esc(R.by || '')}</b><span>${t('أعدّه', 'Prepared by')}</span></div></div></div>
+        <div>${sketch(ring)}</div></div>
+      <div class="score"><div class="ring" style="--v:${sc || 0}"><div class="num">${sc == null ? '—' : sc}</div></div><div><b style="font-size:17px">${t('الدرجة العامة من 100', 'Overall score out of 100')}</b><p>${t('محسوبة من الفحوصات المنفذة فقط، ولكل فحص وزنه: ', 'Computed from the checks performed only, each by its weight: ')}${order.map(id => esc(C.name(id)) + ' ' + C.weight(id) + ' %').join(' · ')}</p></div></div>
+      ${order.map(id => { const r = R.results[id], lv = LV[r.level] || LV.info, cf = CONF[r.conf] || CONF.global; return `<section class="sec"><h2><span>${esc(C.name(id))}</span><span class="pill ${r.level}">${t(lv[0], lv[1])}${r.score != null ? ' · ' + r.score : ''}</span></h2><div class="b"><p>${esc(r.summary)}</p>${(r.rows || []).length ? '<div class="kv">' + r.rows.map(x => `<div><span>${esc(x[0])}</span><span>${esc(x[1])}</span></div>`).join('') + '</div>' : ''}${id === 'services' && r.items ? `<p class="small mute">${t('منشآت متحقق منها: ', 'Verified places: ')}${r.items.filter(a => a[5] === 'sat' || a[5] === 'field').length} ${t('من ', 'of ')}${r.items.filter(a => a[5] !== 'absent').length}</p>` : ''}${r.note ? `<p class="small mute">${esc(r.note)}</p>` : ''}<div class="src">${t(cf[0], cf[1])} · <span class="ltr">${esc(r.src || '')}</span>${r.at ? ' · ' + esc(String(r.at).slice(0, 10)) : ''}</div></div></section>`; }).join('')}
+      ${R.notes ? `<section class="sec"><h2>${t('ملاحظات المختص', 'Specialist notes')}</h2><div class="b"><p style="white-space:pre-line">${esc(R.notes)}</p></div></section>` : ''}
+      <footer class="foot"><div>${t('هذا تقرير فني عن طبيعة الأرض وما حولها، مبني على بيانات الأقمار الصناعية وعلوم الأرض وتحقق فريق افحص أرضي، وليس إثباتًا للملكية؛ تُتحقق الملكية في دائرة التسجيل العقاري. لكل نتيجة مستوى ثقة وتاريخ بيانات مذكوران بجانبها.', 'This is a technical report on the nature of the land and its surroundings, built from satellite and earth-science data and checked by the Ifhas Ardhi team. It is not proof of ownership, which is confirmed at the real-estate registry. Each result states its confidence level and data date.')}<br>© ${new Date().getFullYear()} ${t('افحص أرضي · نظام شندل للمسح الميداني الجيولوجي', 'Ifhas Ardhi · Shandal Geological Field Survey System')}</div><div id="qr" title="${esc(verify)}"></div></footer>`;
+    if (verify && window.QRCode) { try { new QRCode(document.getElementById('qr'), { text: verify, width: 208, height: 208, correctLevel: QRCode.CorrectLevel.M }); } catch (e) {} }
+  }
+  load().then(r => { R = r; render(); }).catch(e => { document.getElementById('sheet').innerHTML = '<p>' + esc(e.message) + '</p>'; });
+  document.addEventListener('ia:lang', render);
+}
+</script>
+</body>
+</html>

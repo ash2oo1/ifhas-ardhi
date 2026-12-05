@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>التحقق من تقرير — افحص أرضي</title>
+<link rel="icon" href="assets/img/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/main.css">
+<style>
+body{min-height:100vh;display:grid;place-items:center;padding:24px max(5vw,16px);background:radial-gradient(900px 500px at 30% 10%,#114A38,var(--green-900) 60%,#04170F)}
+.box{background:var(--surface);border-radius:18px;padding:26px;width:min(480px,100%);display:grid;gap:16px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.box h1{margin:0;font-size:24px}
+.kv{display:grid;gap:6px}.kv div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;border-bottom:1px dashed var(--line);padding-bottom:6px}
+</style>
+</head>
+<body data-title-en="Verify a report — Ifhas Ardhi">
+<main class="box">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><a class="brand" href="index.html"><img src="assets/img/mark.svg" alt=""><span><b data-en="Ifhas Ardhi">افحص أرضي</b><small>IFHAS ARDHI</small></span></a><button class="btn sm lang-btn" type="button">EN</button></div>
+  <h1 data-en="Verify a report">التحقق من تقرير</h1>
+  <form id="f" style="display:flex;gap:8px"><input class="in ltr" id="rid" data-en-ph="Report number" placeholder="رقم التقرير"><button class="btn primary" style="height:46px" data-en="Check">تحقق</button></form>
+  <div id="out"></div>
+</main>
+<script src="assets/js/common.js"></script>
+<script>
+{
+  const t = IA.t, esc = IA.esc, out = document.getElementById('out'), q = new URLSearchParams(location.search);
+  function check(id) {
+    out.innerHTML = '<span class="spin"></span>';
+    IA.api('reports.verify', { id: id }).then(r => {
+      out.innerHTML = `<div class="kv"><div><span>${t('الحالة', 'Status')}</span><span class="pill ok">${t('تقرير أصلي مسجل', 'Genuine, on record')}</span></div><div><span>${t('رقم التقرير', 'Report number')}</span><span class="ltr">${esc(r.id)}</span></div><div><span>${t('القطعة', 'Plot')}</span><span>${esc(r.plotName)}</span></div><div><span>${t('المساحة', 'Area')}</span><span class="num">${IA.fmt(+r.area, 0)} ${t('م²', 'm²')}</span></div><div><span>${t('الدرجة', 'Score')}</span><span class="num">${esc(r.score)}</span></div><div><span>${t('التاريخ', 'Date')}</span><span class="num">${esc(String(r.created).slice(0, 10))}</span></div></div><p class="small mute" style="margin:10px 0 0">${t('قارن هذه البيانات بالنسخة المطبوعة؛ أي اختلاف يعني أن النسخة معدّلة.', 'Compare these details with the printed copy; any difference means it was altered.')}</p>`;
+    }).catch(e => { out.innerHTML = '<p class="pill bad" style="white-space:normal">' + esc(e.message) + '</p>'; });
+  }
+  document.getElementById('f').addEventListener('submit', e => { e.preventDefault(); const v = document.getElementById('rid').value.trim(); if (v) check(v); });
+  if (q.get('id')) { document.getElementById('rid').value = q.get('id'); check(q.get('id')); }
+}
+</script>
+</body>
+</html>

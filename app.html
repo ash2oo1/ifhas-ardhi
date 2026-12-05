@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>النظام — افحص أرضي</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#072A20">
+<link rel="icon" href="assets/img/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="assets/css/main.css">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body data-title-en="System — Ifhas Ardhi">
+<div class="boot"><img src="assets/img/mark.svg" alt="" width="56" height="56"><span><span class="spin"></span> <span data-en="Checking your session…">جارٍ التحقق من الدخول…</span></span></div>
+
+<div class="shell">
+  <header class="bar on-dark">
+    <a class="brand" href="app.html" style="color:#fff"><img src="assets/img/mark.svg" alt=""><span><b data-en="Ifhas Ardhi">افحص أرضي</b><small>IFHAS ARDHI</small></span></a>
+    <nav class="tabs" id="tabs">
+      <button data-v="check" class="on" data-en="New check">فحص جديد</button>
+      <button data-v="plots" data-en="My plots">قطعي</button>
+      <button data-v="lab" data-en="Lab analysis">التحليل المختبري</button>
+      <button data-v="field" data-en="Field requests">الطلبات الميدانية</button>
+      <button data-v="wells" data-en="Wells">الآبار</button>
+      <button data-v="users" data-en="Users" hidden id="tabUsers">المستخدمون</button>
+    </nav>
+    <div class="me"><span class="who" id="who"></span><button class="btn ghost-dark sm lang-btn" type="button">EN</button><button class="btn ghost-dark sm" id="out" data-en="Sign out">خروج</button></div>
+  </header>
+
+  <!-- ===================================================== new check -->
+  <main class="view check" id="v-check">
+    <section class="panel" id="panel">
+      <div class="stepbox">
+        <h2><i>1</i><span data-en="The plot">القطعة</span></h2>
+        <label class="f"><span data-en="Plot name or number">اسم القطعة أو رقمها</span><input class="in" id="pName" data-en-ph="e.g. Plot 14, Nahrawan" placeholder="مثال: قطعة 14، النهروان"></label>
+        <div class="row-btns">
+          <button class="btn primary sm" id="bDraw" data-en="Draw on the map">ارسم على الخريطة</button>
+          <button class="btn sm" id="bUndo" data-en="Undo point">تراجع عن نقطة</button>
+          <button class="btn sm" id="bClear" data-en="Clear">مسح</button>
+        </div>
+        <details class="more"><summary data-en="Type the corner coordinates">أدخل إحداثيات الزوايا</summary>
+          <label class="f"><span data-en="One corner per line: latitude, longitude (decimal degrees)">زاوية في كل سطر: خط العرض، خط الطول (بالدرجات العشرية)</span><textarea class="in ltr" id="pCoords" placeholder="33.3152, 44.3661&#10;33.3155, 44.3668&#10;33.3149, 44.3671"></textarea></label>
+          <button class="btn sm" id="bCoords" data-en="Use these corners">استخدم هذه الزوايا</button>
+        </details>
+        <details class="more"><summary data-en="Find a place">ابحث عن مكان</summary>
+          <div style="display:flex;gap:8px"><input class="in" id="qPlace" data-en-ph="Town, district or landmark" placeholder="مدينة أو حي أو معلم"><button class="btn sm" id="bPlace" style="height:46px" data-en="Go">اذهب</button></div>
+        </details>
+        <div class="stats" id="pStats">
+          <div><b class="num" id="sArea">—</b><span data-en="area (m²)">المساحة (م²)</span></div>
+          <div><b class="num" id="sDunam">—</b><span data-en="dunams (2,500 m²)">دونم (2500 م²)</span></div>
+          <div><b class="num" id="sPer">—</b><span data-en="perimeter (m)">المحيط (م)</span></div>
+        </div>
+        <div class="small mute ltr" id="sCen"></div>
+      </div>
+
+      <div class="stepbox">
+        <h2><i>2</i><span data-en="Search radius">نطاق البحث</span></h2>
+        <div class="chips" id="radius">
+          <button class="chip" data-r="1" data-en="1 km">1 كم</button><button class="chip" data-r="2" data-en="2 km">2 كم</button><button class="chip on" data-r="5" data-en="5 km">5 كم</button><button class="chip" data-r="10" data-en="10 km">10 كم</button>
+        </div>
+        <label class="f"><span data-en="Or a custom radius (km, 0.5–20)">أو نطاق مخصص (كم، من 0.5 إلى 20)</span><input class="in num ltr" id="rCustom" type="number" min="0.5" max="20" step="0.5"></label>
+      </div>
+
+      <div class="stepbox">
+        <h2><i>3</i><span data-en="Checks">الفحوصات</span></h2>
+        <div class="chk-list" id="chkList"></div>
+        <div class="row-btns"><button class="btn primary" id="bRun" data-en="Run the selected checks">شغّل الفحوصات المحددة</button></div>
+      </div>
+
+      <div id="results" style="display:grid;gap:12px"></div>
+
+      <div class="stepbox" id="finish" hidden>
+        <h2><i>4</i><span data-en="Save and report">الحفظ والتقرير</span></h2>
+        <label class="f"><span data-en="Specialist's notes (appear in the report)">ملاحظات المختص (تظهر في التقرير)</span><textarea class="in" id="notes"></textarea></label>
+        <div class="row-btns">
+          <button class="btn primary" id="bSave" data-en="Save plot and report">احفظ القطعة والتقرير</button>
+          <button class="btn" id="bReport" data-en="Open the report">افتح التقرير</button>
+          <button class="btn accent" id="bField" data-en="Request a field service">اطلب خدمة ميدانية</button>
+        </div>
+      </div>
+    </section>
+    <section class="mapbox">
+      <div id="map"></div>
+      <div class="map-tools"><button class="btn sm" id="bBase" data-en="Map view">عرض الخريطة</button><button class="btn sm" id="bAddPoi" hidden data-en="Add a place seen on the image">أضف منشأة من الصورة</button></div>
+      <div class="map-hint" id="hint" hidden></div>
+    </section>
+  </main>
+
+  <main class="view" id="v-plots" hidden><div class="page"><h1 data-en="My plots">قطعي</h1><p class="lead" data-en="Plots and reports saved to your account.">القطع والتقارير المحفوظة في حسابك.</p><div class="list" id="plotList"></div></div></main>
+  <main class="view" id="v-lab" hidden><div class="page" id="labPage"></div></main>
+  <main class="view" id="v-field" hidden><div class="page" id="fieldPage"></div></main>
+  <main class="view" id="v-wells" hidden><div class="page" id="wellsPage"></div></main>
+  <main class="view" id="v-users" hidden><div class="page" id="usersPage"></div></main>
+</div>
+
+<nav class="mtabs" id="mtabs">
+  <button data-v="check" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg><span data-en="Check">فحص</span></button>
+  <button data-v="plots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 18 8 6l10-1 2 11-9 4z"/></svg><span data-en="Plots">قطعي</span></button>
+  <button data-v="lab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6M10 3v6L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-10V3"/></svg><span data-en="Lab">المختبر</span></button>
+  <button data-v="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg><span data-en="Field">ميداني</span></button>
+  <button data-v="wells"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2v6M8 8h8l-1 4H9zM12 12v10"/></svg><span data-en="Wells">الآبار</span></button>
+  <button data-v="users" id="mUsers" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.8-3.5 3.2-5.5 6-5.5s5.2 2 6 5.5M16 5.5a3 3 0 0 1 0 6M18 14.8c1.5.8 2.6 2.6 3 5.2"/></svg><span data-en="Users">المستخدمون</span></button>
+</nav>
+
+<script src="assets/vendor/leaflet/leaflet.js"></script>
+<script src="assets/js/common.js"></script>
+<script src="assets/js/geo.js"></script>
+<script src="assets/js/checks.js"></script>
+<script src="assets/js/lab.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>

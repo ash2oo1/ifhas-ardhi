@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>تسجيل الدخول — افحص أرضي</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#072A20">
+<link rel="icon" href="assets/img/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/main.css">
+<style>
+html,body{height:100%}
+body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:100%}
+.side{background:radial-gradient(900px 500px at 30% 20%,#114A38,var(--green-900) 60%,#04170F);color:#fff;padding:40px max(5vw,24px);display:grid;align-content:space-between;gap:30px}
+.side h2{font-size:clamp(28px,3.4vw,42px);line-height:1.15;margin:0 0 12px;letter-spacing:-.015em}
+.side p{color:rgba(255,255,255,.72);margin:0;max-width:30em}
+.side .grid-art{width:100%;max-width:440px;opacity:.95}
+.pane{display:grid;place-items:center;padding:32px max(5vw,16px) calc(32px + env(safe-area-inset-bottom,0px))}
+.box{width:min(420px,100%);display:grid;gap:18px}
+.box h1{margin:0;font-size:28px;letter-spacing:-.01em}
+.box .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.pw{position:relative}
+.pw .in{padding-inline-end:52px}
+.pw button{position:absolute;inset-inline-end:6px;top:6px;height:34px;padding:0 10px;border:0;background:var(--surface-2);border-radius:8px;cursor:pointer;font-size:13px}
+.err{min-height:1.4em;margin:0;color:var(--bad);font-size:14px}
+.note{font-size:13.5px;color:var(--ink-2);background:var(--surface-2);border-radius:10px;padding:10px 12px;margin:0}
+@media(max-width:820px){body{grid-template-columns:minmax(0,1fr)}.side{padding:22px 16px;gap:10px}.side .grid-art,.side p{display:none}.side h2{font-size:22px;margin:10px 0 0}}
+</style>
+</head>
+<body data-title-en="Sign in — Ifhas Ardhi">
+<aside class="side on-dark">
+  <a class="brand" href="index.html" style="color:#fff"><img src="assets/img/mark.svg" alt=""><span><b data-en="Ifhas Ardhi">افحص أرضي</b><small>IFHAS ARDHI</small></span></a>
+  <svg class="grid-art" viewBox="0 0 440 300" aria-hidden="true">
+    <g fill="none" stroke="rgba(255,255,255,.14)"><path d="M0 60h440M0 120h440M0 180h440M0 240h440M80 0v300M180 0v300M280 0v300M380 0v300"/></g>
+    <circle cx="220" cy="150" r="120" fill="none" stroke="#E07A3F" stroke-width="1.6" stroke-dasharray="6 7"/>
+    <circle cx="220" cy="150" r="64" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="1.4" stroke-dasharray="5 6"/>
+    <path d="M190 168 202 124l44-6 16 40-28 28z" fill="rgba(224,122,63,.3)" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/>
+    <circle cx="222" cy="150" r="5" fill="#E07A3F" stroke="#fff" stroke-width="2"/>
+  </svg>
+  <div><h2 data-en="Every plot has a story. Read it before you pay.">لكل أرض قصة.<br>اقرأها قبل أن تدفع.</h2><p data-en="Access is limited to subscribed offices, partners and the Ifhas Ardhi team.">الدخول مقتصر على المكاتب المشتركة والشركاء وفريق افحص أرضي.</p></div>
+</aside>
+<main class="pane">
+  <form class="box" id="f" novalidate>
+    <div class="row"><h1 data-en="Sign in">تسجيل الدخول</h1><button class="btn sm lang-btn" type="button">EN</button></div>
+    <label class="f"><span data-en="Username">اسم المستخدم</span><input class="in ltr" id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label class="f"><span data-en="Password">كلمة المرور</span><div class="pw"><input class="in ltr" id="p" type="password" autocomplete="current-password" required><button type="button" id="show" data-en="Show">إظهار</button></div></label>
+    <p class="err" id="err" role="alert"></p>
+    <button class="btn primary" id="go" style="height:50px"><span data-en="Sign in">دخول</span></button>
+    <p class="note" id="cfgNote" hidden data-en="The site is not linked to its Google Sheet yet. Add the Apps Script web-app URL to assets/js/common.js.">لم يُربط الموقع بعد بملف Google Sheets. أضف رابط تطبيق Apps Script في الملف assets/js/common.js.</p>
+    <p class="note" data-en="No account? Accounts are created by the Ifhas Ardhi team for subscribed offices and partners.">ليس لديك حساب؟ تُنشأ الحسابات من فريق افحص أرضي للمكاتب المشتركة والشركاء. <a id="wa" href="#">تواصل معنا</a></p>
+  </form>
+</main>
+<script src="assets/js/common.js"></script>
+<script>
+{
+  const $ = IA.$;
+  if (IA.session()) location.replace('app.html');
+  $('#cfgNote').hidden = !!IA.cfg.api;
+  const setWa = () => { const a = document.getElementById('wa'); if (a) a.href = IA.wa(IA.t('مرحبًا، أريد حسابًا في افحص أرضي.', 'Hello, I would like an Ifhas Ardhi account.')); };
+  setWa(); document.addEventListener('ia:lang', setWa);
+  $('#show').addEventListener('click', () => { const p = $('#p'); p.type = p.type === 'password' ? 'text' : 'password'; });
+  $('#f').addEventListener('submit', e => {
+    e.preventDefault(); const u = $('#u').value.trim().toLowerCase(), p = $('#p').value, err = $('#err');
+    err.textContent = '';
+    if (!u || !p) { err.textContent = IA.t('اكتب اسم المستخدم وكلمة المرور.', 'Enter your username and password.'); return; }
+    const go = $('#go'); go.disabled = true; go.dataset.label = go.innerHTML; go.innerHTML = '<span class="spin"></span>';
+    IA.api('login', { username: u, password: p }).then(d => {
+      IA.store.set(IA.cfg.sessionKey, { token: d.token, exp: d.expires, user: d.user });
+      location.replace('app.html');
+    }).catch(x => { err.textContent = x.message; }).finally(() => { go.disabled = false; go.innerHTML = go.dataset.label; IA.applyLang(); });
+  });
+}
+</script>
+</body>
+</html>
