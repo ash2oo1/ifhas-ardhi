@@ -87,12 +87,12 @@
   };
   C.CAT = CAT;
   C.catName = function (k) { return CAT[k] ? t(CAT[k][0], CAT[k][1]) : k; };
-  var OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  var OVP = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
   function overpass(q, k) {
     k = k || 0;
     return fetch(OVP[k], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .catch(function (e) { if (k + 1 < OVP.length) return overpass(q, k + 1); throw new Error(t('خدمة الخرائط مشغولة الآن؛ أعد المحاولة بعد دقيقة.', 'The map service is busy; try again in a minute.')); });
+      .catch(function (e) { if (k + 1 < OVP.length) return new Promise(function (res) { setTimeout(res, k === OVP.length - 2 ? 4000 : 300); }).then(function () { return overpass(q, k + 1); }); throw new Error(t('خدمة الخرائط مشغولة الآن؛ أعد المحاولة بعد دقيقة.', 'The map service is busy; try again in a minute.')); });
   }
   C.services = function (ctx) {
     var R = Math.round(ctx.radiusKm * 1000), la = ctx.c[0].toFixed(6), lo = ctx.c[1].toFixed(6), A = '(around:' + R + ',' + la + ',' + lo + ')';
@@ -217,6 +217,15 @@
       return R;
     });
   }
+  /* SoilGrids masks built-up land and water; when the plot cell has no value, use the nearest predicted cell around it */
+  function gridsNear(c) {
+    var ok = function (R) { return R.clay && R.clay.some(function (v) { return !isNaN(v); }); };
+    var tries = [[0, 0], [0, 1500], [90, 1500], [180, 1500], [270, 1500], [45, 4000], [225, 4000]];
+    return tries.reduce(function (p, tr) {
+      return p.then(function (got) { if (got) return got; var pt = tr[1] ? G.offset(c, tr[0], tr[1]) : c;
+        return grids(pt).then(function (R) { if (ok(R)) { R._d = tr[1]; return R; } return null; }); });
+    }, Promise.resolve(null)).then(function (R) { if (!R) throw new Error('masked'); return R; });
+  }
   function profiles(c) {
     var v = '(first:1){ valueAvg }', d = 0.6, q = '{ wosisLatestProfiles(first: 40, filter: {latitude: {greaterThan: ' + (c[0] - d) + ', lessThan: ' + (c[0] + d) + '}, longitude: {greaterThan: ' + (c[1] - d) + ', lessThan: ' + (c[1] + d) + '}}) { profileId profileCode year latitude longitude layers(first:12){ upperDepth lowerDepth clayValues' + v + ' sandValues' + v + ' siltValues' + v + ' phaqValues' + v + ' tceqValues' + v + ' elcospValues' + v + ' } } }';
     return IA.getJSON('https://graphql.isric.org/wosis/graphql', { method: 'POST', body: JSON.stringify({ query: q }), headers: { 'content-type': 'application/json' }, timeout: 30000 }).then(function (j) {
@@ -237,7 +246,7 @@
     }).catch(function () { return null; });
   }
   C.soil = function (ctx) {
-    return Promise.all([grids(ctx.c).catch(function (e) { return { _err: e.message }; }), profiles(ctx.c), soilClimate(ctx.c)]).then(function (res) {
+    return Promise.all([gridsNear(ctx.c).catch(function (e) { return { _err: e.message }; }), profiles(ctx.c), soilClimate(ctx.c)]).then(function (res) {
       var S = res[0], P = res[1], K = res[2];
       if (S._err && !P.length && !K) throw new Error(t('خدمات التربة لا تستجيب الآن؛ أعد المحاولة بعد دقيقة.', 'The soil services are not answering; try again in a minute.'));
       var rows = [], score = 80, warn = [];
@@ -245,6 +254,7 @@
       var sub = function (p) { return S[p] ? (S[p][3] * 30 + S[p][4] * 40) / 70 : NaN; };
       if (!S._err && S.clay) {
         var cl = top('clay'), sa = top('sand'), si = top('silt'), ph = top('phh2o'), cl2 = sub('clay');
+        if (S._d) rows.push([t('موقع التقدير', 'Estimate location'), t('أقرب خلية تربة مقدّرة على بعد ', 'Nearest predicted soil cell ') + m(S._d) + t(' (موقع القطعة مبني أو مغطى في النموذج)', ' away (the plot cell is built-up or masked in the model)'), 'warn']);
         rows.push([t('قوام التربة السطحية (0–30 سم)', 'Topsoil texture (0–30 cm)'), C.texture(sa, si, cl) + ' · ' + t('طين ', 'clay ') + F(cl, 0) + ' % · ' + t('رمل ', 'sand ') + F(sa, 0) + ' % · ' + t('غرين ', 'silt ') + F(si, 0) + ' %']);
         rows.push([t('الطين في العمق 30–100 سم', 'Clay at 30–100 cm'), F(cl2, 0) + ' %', cl2 >= 40 ? 'warn' : null]);
         rows.push([t('الحموضة pH (0–30 سم)', 'pH (0–30 cm)'), F(ph, 1), ph > 8.4 ? 'warn' : null]);
