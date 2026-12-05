@@ -65,9 +65,10 @@
     });
   }
   G.ff = ff;
-  G.search = function (col, b, dt, limit) {
+  G.search = function (col, b, dt, limit, query) {
     var body = { collections: [col], intersects: { type: 'Polygon', coordinates: [[[b.w, b.s], [b.e, b.s], [b.e, b.n], [b.w, b.n], [b.w, b.s]]] }, limit: limit || 50 };
     if (dt) body.datetime = dt[0] + '/' + dt[1];
+    if (query) body.query = query;
     return ff(PC + 'stac/v1/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(function (j) { return j.features || []; });
   };
   G.bboxUrl = function (b, col, id, q, ms) {
@@ -94,6 +95,18 @@
           }).catch(function (e) { if (!k) throw e; });
         });
       }, Promise.resolve()).then(function () { return out; });
+    });
+  };
+  /* a true-colour Landsat image of box b for a given year (dry season, least cloudy scene, Landsat 5 preferred before 2012) */
+  G.landsatYear = function (b, y) {
+    var q = { 'eo:cloud_cover': { lt: 20 } };
+    return G.search('landsat-c2-l2', b, [y + '-04-01T00:00:00Z', y + '-10-31T23:59:59Z'], 100, q).then(function (items) {
+      var full = items.filter(function (it) { var g = it.geometry, c = (b.w + b.e) / 2, la = (b.s + b.n) / 2; if (!g || g.type !== 'Polygon') return true; return G.inPoly(la, c, g.coordinates[0].map(function (p) { return [p[1], p[0]]; })); });
+      var pref = function (it) { var p = it.properties.platform || ''; return y < 2012 ? (p === 'landsat-5' || p === 'landsat-4' ? 0 : 1) : (p === 'landsat-7' ? 1 : 0); };
+      full.sort(function (a, c) { return pref(a) - pref(c) || a.properties['eo:cloud_cover'] - c.properties['eo:cloud_cover']; });
+      var it = full[0]; if (!it) return null;
+      var url = G.bboxUrl(b, 'landsat-c2-l2', it.id, '&assets=red&assets=green&assets=blue&nodata=0&rescale=7300,19500&color_formula=' + encodeURIComponent('Gamma RGB 1.25 Saturation 1.2'), 900);
+      return { url: url, date: String(it.properties.datetime).slice(0, 10), sat: it.properties.platform, cloud: it.properties['eo:cloud_cover'] };
     });
   };
   /* lat/lon of pixel i in a layer */

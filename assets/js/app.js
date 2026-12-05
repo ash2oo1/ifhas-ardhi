@@ -132,7 +132,8 @@
     var h = '<div class="res" data-res="' + id + '"><div class="res-h"><h3>' + esc(C.name(id)) + '</h3><span class="pill ' + r.level + '">' + t(lv[0], lv[1]) + (r.score != null ? ' · <span class="num">' + r.score + '</span>' : '') + '</span></div><div class="res-b"><p>' + esc(r.summary) + '</p>';
     if (r.rows && r.rows.length) h += '<div class="kv">' + r.rows.map(function (x) { return '<div><span>' + esc(x[0]) + '</span><span>' + (x[2] ? '<span class="pill ' + x[2] + '">' + esc(x[1]) + '</span>' : esc(x[1])) + '</span></div>'; }).join('') + '</div>';
     if (id === 'services') h += svcList(r);
-    if (id === 'history' && r.data && r.data.wayback && r.data.wayback.length) h += '<div class="yr"><span class="small">' + t('صورة', 'Image') + '</span><input type="range" id="wbR" min="0" max="' + (r.data.wayback.length - 1) + '" value="' + (r.data.wayback.length - 1) + '"><span class="num small" id="wbD">' + r.data.wayback[r.data.wayback.length - 1].date + '</span></div><div class="row-btns"><button class="btn sm" id="wbOn">' + t('اعرض صورة هذا التاريخ على الخريطة', 'Show this date on the map') + '</button><button class="btn sm" id="wbOff">' + t('الصورة الحالية', 'Current image') + '</button></div>';
+    if (id === 'history' && r.data && r.data.wayback && r.data.wayback.length) h += '<b style="font-size:14px">' + t('صور عالية الدقة (من 2014)', 'High-resolution images (from 2014)') + '</b><div class="yr" dir="ltr"><span class="small">' + r.data.wayback[0].date.slice(0, 4) + '</span><input type="range" id="wbR" min="0" max="' + (r.data.wayback.length - 1) + '" value="' + (r.data.wayback.length - 1) + '"><span class="num small" id="wbD">' + r.data.wayback[r.data.wayback.length - 1].date + '</span></div><div class="row-btns"><button class="btn sm" id="wbOn">' + t('اعرض صورة هذا التاريخ على الخريطة', 'Show this date on the map') + '</button><button class="btn sm" id="wbOff">' + t('الصورة الحالية', 'Current image') + '</button></div>';
+    if (id === 'history') h += '<b style="font-size:14px">' + t('صور لاندسات الأقدم (1985–2013، دقة 30 م)', 'Older Landsat images (1985–2013, 30 m)') + '</b><p class="small mute">' + t('تُظهر الحقول والأنهار والعمران حول القطعة، وليست تفاصيل القطعة نفسها.', 'They show the fields, rivers and buildings around the plot, not the details of the plot itself.') + '</p><div class="chips" id="lsY">' + [1985, 1988, 1991, 1994, 1997, 2000, 2003, 2006, 2009, 2011, 2013].map(function (y) { return '<button class="chip" data-ly="' + y + '">' + y + '</button>'; }).join('') + '</div><div id="lsOut" class="small mute"></div>';
     if (id === 'water' && (!r.data || !r.data.wells.length)) h += '<div><button class="btn sm accent" data-field="resistivity">' + t('اطلب جسًّا كهربائيًا للمياه الجوفية', 'Request a resistivity sounding for groundwater') + '</button></div>';
     if (r.note) h += '<p class="small mute">' + esc(r.note) + '</p>';
     h += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ' + cf[2] + ' conf">' + t(cf[0], cf[1]) + '</span><span class="src ltr">' + esc(r.src || '') + '</span></div></div></div>';
@@ -151,7 +152,22 @@
     $$('#results [data-si]').forEach(function (s) { s.addEventListener('change', function () { var r = S.results.services; r.data.items[+s.dataset.si].status = s.value; rescoreSvc(); }); });
     var sh = $('#svcShow'); if (sh) sh.addEventListener('click', showSvc);
     var ad = $('#svcAdd'); if (ad) ad.addEventListener('click', function () { if (S.drawing) setDraw(false); S.addPoi = true; map.getContainer().style.cursor = 'crosshair'; hint(t('انقر على موقع المنشأة التي تراها في الصورة.', 'Click the place you see on the image.')); });
+    $$('#lsY [data-ly]').forEach(function (b) { b.addEventListener('click', function () { showLandsat(+b.dataset.ly, b); }); });
     var wr = $('#wbR'); if (wr) { var W = S.results.history.data.wayback; wr.addEventListener('input', function () { $('#wbD').textContent = W[+wr.value].date; }); $('#wbOn').addEventListener('click', function () { var e = W[+wr.value]; if (wbLayer) map.removeLayer(wbLayer); wbLayer = L.tileLayer(e.url, { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri World Imagery Wayback ' + e.date }).addTo(map); if (S.ring.length >= 3) map.fitBounds(L.latLngBounds(S.ring).pad(1.5)); }); $('#wbOff').addEventListener('click', function () { if (wbLayer) map.removeLayer(wbLayer); wbLayer = null; }); }
+  }
+  var lsLayer = null;
+  function showLandsat(y, btn) {
+    var c = G.centroid(S.ring), b = G.boxAround(c, 2500), out = $('#lsOut');
+    $$('#lsY .chip').forEach(function (x) { x.classList.toggle('on', x === btn); });
+    out.innerHTML = '<span class="spin"></span> ' + t('أبحث عن أصفى صورة في ', 'Looking for the clearest image of ') + y + '…';
+    G.landsatYear(b, y).then(function (r) {
+      if (!r) { out.textContent = t('لا توجد صورة صافية لهذه السنة فوق الموقع.', 'No clear image of this year covers the place.'); return; }
+      if (lsLayer) map.removeLayer(lsLayer); if (wbLayer) { map.removeLayer(wbLayer); wbLayer = null; }
+      lsLayer = L.imageOverlay(r.url, [[b.s, b.w], [b.n, b.e]], { opacity: 1 }).addTo(map); if (poly) poly.bringToFront();
+      map.fitBounds([[b.s, b.w], [b.n, b.e]]);
+      out.innerHTML = esc(r.date) + ' · ' + esc(String(r.sat).replace('landsat-', 'Landsat ')) + ' · ' + t('غيوم ', 'cloud ') + F(r.cloud, 0) + ' % · <button class="btn sm" id="lsOff">' + t('أخفِ الصورة', 'Hide the image') + '</button>';
+      $('#lsOff').onclick = function () { if (lsLayer) map.removeLayer(lsLayer); lsLayer = null; $$('#lsY .chip').forEach(function (x) { x.classList.remove('on'); }); out.textContent = ''; };
+    }).catch(function (e) { out.textContent = e.message; });
   }
   function rescoreSvc() { var r = S.results.services; var nr = C.scoreServices(ctx(), r.data.items, r.data.road); nr.at = r.at; S.results.services = nr; renderResults(); showSvc(); }
   function showSvc() {
