@@ -99,13 +99,16 @@
   };
   /* a true-colour Landsat image of box b for a given year (dry season, least cloudy scene, Landsat 5 preferred before 2012) */
   G.landsatYear = function (b, y) {
-    var q = { 'eo:cloud_cover': { lt: 20 } }, mss = y < 1984, col = mss ? 'landsat-c2-l1' : 'landsat-c2-l2';
-    return G.search(col, b, [y + '-03-01T00:00:00Z', y + '-11-30T23:59:59Z'], 100, q).then(function (items) {
+    var mss = y < 1984, col = mss ? 'landsat-c2-l1' : 'landsat-c2-l2', span = mss ? 2 : 1;
+    /* the early archive over Iraq is sparse, so the search widens to neighbouring years and keeps the closest clear scene */
+    return G.search(col, b, [(y - span) + '-01-01T00:00:00Z', (y + span) + '-12-31T23:59:59Z'], 200).then(function (items) {
+      items = items.filter(function (it) { var c = it.properties['eo:cloud_cover']; return c == null || c <= 25; });
       var full = items.filter(function (it) { var g = it.geometry, c = (b.w + b.e) / 2, la = (b.s + b.n) / 2; if (!g || g.type !== 'Polygon') return true; return G.inPoly(la, c, g.coordinates[0].map(function (p) { return [p[1], p[0]]; })); });
       var pref = function (it) { var p = it.properties.platform || ''; return mss ? 0 : y < 2012 ? (p === 'landsat-5' || p === 'landsat-4' ? 0 : 1) : (p === 'landsat-7' ? 1 : 0); };
-      full.sort(function (a, c) { return pref(a) - pref(c) || a.properties['eo:cloud_cover'] - c.properties['eo:cloud_cover']; });
+      var dy = function (it) { var d = new Date(it.properties.datetime), m = d.getUTCMonth(); return Math.abs(d.getUTCFullYear() - y) * 2 + (m < 3 || m > 10 ? 1 : 0); };
+      full.sort(function (a, c) { return dy(a) - dy(c) || pref(a) - pref(c) || (a.properties['eo:cloud_cover'] || 0) - (c.properties['eo:cloud_cover'] || 0); });
       var it = full[0]; if (!it) return null;
-      var qs = mss ? '&expression=' + encodeURIComponent('red;green;0.45*green+0.4*red') + '&asset_as_band=true&nodata=0&rescale=0,255' : '&assets=red&assets=green&assets=blue&nodata=0&rescale=7300,19500&color_formula=' + encodeURIComponent('Gamma RGB 1.25 Saturation 1.2');
+      var qs = mss ? '&expression=' + encodeURIComponent('red;green;0.45*green+0.4*red') + '&asset_as_band=true&nodata=0&rescale=0,170' : '&assets=red&assets=green&assets=blue&nodata=0&rescale=7300,19500&color_formula=' + encodeURIComponent('Gamma RGB 1.25 Saturation 1.2');
       var url = G.bboxUrl(b, col, it.id, qs, 900);
       return { url: url, date: String(it.properties.datetime).slice(0, 10), sat: it.properties.platform, cloud: it.properties['eo:cloud_cover'], mss: mss };
     });
