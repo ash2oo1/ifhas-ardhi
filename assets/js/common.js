@@ -7,7 +7,7 @@
   /* ------------------------------------------------------------ config
      api: the Google Apps Script web-app URL (Deploy → Web app → URL ending in /exec). */
   IA.cfg = {
-    api: '',
+    api: 'https://script.google.com/macros/s/AKfycbz0FIMkRU9J5aPCVQLqQ8vormuy3xBMCi93FzOA7cceazwx_LX5wiSAtwI2gEoDqNpY/exec',
     whatsapp: '9647739949727',
     email: 'alishandal12@gmail.com',
     sessionKey: 'ia_session',
