@@ -1,6 +1,7 @@
 backend
 README.md
 wrangler.jsonc
+worker.js
 .assetsignore
 .gitignore
 .git

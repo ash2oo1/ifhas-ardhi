@@ -134,6 +134,9 @@
     if (id === 'services') h += svcList(r);
     if (id === 'history' && r.data && r.data.wayback && r.data.wayback.length) h += '<b style="font-size:14px">' + t('صور عالية الدقة (من 2014)', 'High-resolution images (from 2014)') + '</b><div class="yr" dir="ltr"><span class="small">' + r.data.wayback[0].date.slice(0, 4) + '</span><input type="range" id="wbR" min="0" max="' + (r.data.wayback.length - 1) + '" value="' + (r.data.wayback.length - 1) + '"><span class="num small" id="wbD">' + r.data.wayback[r.data.wayback.length - 1].date + '</span></div><div class="row-btns"><button class="btn sm" id="wbOn">' + t('اعرض صورة هذا التاريخ على الخريطة', 'Show this date on the map') + '</button><button class="btn sm" id="wbOff">' + t('الصورة الحالية', 'Current image') + '</button></div>';
     if (id === 'history') h += '<b style="font-size:14px">' + t('صور لاندسات الأقدم (1973–2013)', 'Older Landsat images (1973–2013)') + '</b><p class="small mute">' + t('دقة 79 م حتى 1982 و30 م بعدها: تُظهر الحقول والأنهار والعمران حول القطعة، وليست تفاصيل القطعة نفسها.', '79 m up to 1982 and 30 m after: they show the fields, rivers and buildings around the plot, not the details of the plot itself.') + '</p><div class="chips" id="lsY">' + [1973, 1976, 1979, 1982, 1985, 1988, 1991, 1994, 1997, 2000, 2003, 2006, 2009, 2011, 2013].map(function (y) { return '<button class="chip" data-ly="' + y + '">' + y + '</button>'; }).join('') + '</div><div id="lsOut" class="small mute"></div><div id="archBox" style="display:grid;gap:10px"></div>';
+    if (id === 'subsidence') h += '<div><button class="btn sm accent" data-field="insar">' + t('اطلب قياس هبوط الأرض بالرادار', 'Request a radar subsidence measurement') + '</button></div>';
+    if (r.data && r.data.overlay) h += '<div><button class="btn sm" data-ov="' + id + '">' + t('اعرض على الخريطة: ', 'Show on the map: ') + esc(t(r.data.overlay.name[0], r.data.overlay.name[1])) + '</button></div>';
+    if (id === 'flood') h += '<div><button class="btn sm" data-ovk="glofas">' + t('اعرض خريطة فيضان الـ 100 سنة', 'Show the 100-year flood map') + '</button></div>';
     if (id === 'water' && (!r.data || !r.data.wells.length)) h += '<div><button class="btn sm accent" data-field="resistivity">' + t('اطلب جسًّا كهربائيًا للمياه الجوفية', 'Request a resistivity sounding for groundwater') + '</button></div>';
     if (r.note) h += '<p class="small mute">' + esc(r.note) + '</p>';
     h += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span class="pill ' + cf[2] + ' conf">' + t(cf[0], cf[1]) + '</span><span class="src ltr">' + esc(r.src || '') + '</span></div></div></div>';
@@ -148,6 +151,9 @@
   }
   function bindResults() {
     $$('#results [data-run]').forEach(function (b) { b.addEventListener('click', function () { runChecks([b.dataset.run]); }); });
+    $$('#results [data-ov]').forEach(function (b) { b.addEventListener('click', function () { setOverlay('res:' + b.dataset.ov, true); }); });
+    $$('#results [data-ovk]').forEach(function (b) { b.addEventListener('click', function () { setOverlay(b.dataset.ovk, true); }); });
+    renderLayers();
     $$('#results [data-field]').forEach(function (b) { b.addEventListener('click', function () { openField(b.dataset.field); }); });
     $$('#results [data-si]').forEach(function (s) { s.addEventListener('change', function () { var r = S.results.services; r.data.items[+s.dataset.si].status = s.value; rescoreSvc(); }); });
     var sh = $('#svcShow'); if (sh) sh.addEventListener('click', showSvc);
@@ -238,6 +244,33 @@
         .catch(function (e) { $('#arMsg').textContent = e.message; btn.disabled = false; });
     };
   }
+  /* ---------------------------------------------------------------- hazard map layers */
+  var OV = {}, ovOn = {};
+  function ovDefs() {
+    var d = [['hill', t('التضاريس المظللة', 'Shaded relief')], ['glofas', t('فيضان نهري كل 100 سنة', '100-year river flood')]];
+    Object.keys(S.results).forEach(function (k) { var r = S.results[k]; if (r && r.data && r.data.overlay) d.push(['res:' + k, t(r.data.overlay.name[0], r.data.overlay.name[1])]); });
+    return d;
+  }
+  function makeOv(key) {
+    if (key === 'hill') return L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 16, opacity: 0.55, attribution: 'Esri' });
+    if (key === 'glofas') return L.tileLayer.wms('https://ows.globalfloods.eu/glofas-ows/ows.py', { layers: 'FloodHazard100y', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.75, attribution: 'GloFAS · JRC CEMS' });
+    var r = S.results[key.slice(4)], o = r && r.data && r.data.overlay; if (!o) return null;
+    if (o.kind === 'image') return L.imageOverlay(o.url, [[o.b.s, o.b.w], [o.b.n, o.b.e]], { opacity: o.opacity || 1 });
+    if (o.kind === 'quakes') { var g = L.layerGroup(); o.events.forEach(function (e) { L.circleMarker([e.lat, e.lon], { radius: Math.max(3, (e.mag - 3) * 3.2), color: '#fff', weight: 1, fillColor: e.mag >= 6 ? '#B23A2E' : e.mag >= 5 ? '#E07A3F' : '#C27A12', fillOpacity: 0.85 }).bindPopup('<b>M ' + F(e.mag, 1) + '</b> · ' + e.year + '<br>' + C.m(e.d) + '<br><small>' + esc(e.place || '') + '</small>').addTo(g); }); return g; }
+    return null;
+  }
+  function setOverlay(key, on) {
+    if (OV[key]) { map.removeLayer(OV[key]); delete OV[key]; }
+    ovOn[key] = on;
+    if (on) { var l = makeOv(key); if (l) { OV[key] = l.addTo(map); if (poly) poly.bringToFront(); if (key === 'res:quake') map.setView(G.centroid(S.ring), 7); else if (key.indexOf('res:') === 0 && S.ring.length >= 3) map.fitBounds(L.latLngBounds(S.ring).pad(8)); } }
+    renderLayers();
+  }
+  function renderLayers() {
+    var box = $('#layersBox'); if (!box) return;
+    box.innerHTML = '<b style="font-size:14px">' + t('طبقات المخاطر', 'Hazard layers') + '</b>' + ovDefs().map(function (d) { return '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" data-lk="' + d[0] + '"' + (ovOn[d[0]] ? ' checked' : '') + '> ' + esc(d[1]) + '</label>'; }).join('') + '<span class="small mute">' + t('شغّل الفحوصات لتظهر طبقاتها هنا.', 'Run the checks to add their layers here.') + '</span>';
+    $$('[data-lk]', box).forEach(function (c) { c.onchange = function () { setOverlay(c.dataset.lk, c.checked); }; });
+  }
+  $('#bLayers').addEventListener('click', function () { var b = $('#layersBox'); b.hidden = !b.hidden; renderLayers(); });
   var lsLayer = null;
   function showLandsat(y, btn) {
     var c = G.centroid(S.ring), b = G.boxAround(c, 2500), out = $('#lsOut');
@@ -318,12 +351,14 @@
     pg.innerHTML = '<h1>' + t('التحليل المختبري لعينة التربة', 'Soil sample lab analysis') + '</h1><p class="lead">' + t('أدخل نتائج المختبر كما في ورقة النتائج. يُقرأ كل رقم وفق معياره المنشور، وما ليس له معيار منشور يُسجَّل لمراجعة المختص.', 'Enter the results as printed on the lab sheet. Each value is read against its published standard; values without one are recorded for the specialist.') + '</p>' +
       '<form class="card" id="labF" style="display:grid;gap:14px"><div class="grid3"><label class="f"><span>' + t('القطعة', 'Plot') + '</span><select class="in" id="lbPlot"><option value="">' + t('— بدون قطعة —', '— no plot —') + '</option></select></label><label class="f"><span>' + t('رقم العينة', 'Sample number') + '</span><input class="in" id="lbS"></label><label class="f"><span>' + t('عمق العينة (سم)', 'Sample depth (cm)') + '</span><input class="in num ltr" id="lbD" type="number" min="0"></label></div>' +
       '<div class="grid2"><label class="f"><span>' + t('المختبر', 'Laboratory') + '</span><input class="in" id="lbL"></label><label class="f"><span>' + t('تاريخ النتيجة', 'Result date') + '</span><input class="in ltr" id="lbT" type="date" value="' + IA.today() + '"></label></div>' +
-      '<div class="grid3">' + LAB.FIELDS.map(function (f) { return '<label class="f"><span>' + esc(t(f[1], f[2])) + (f[3] ? ' (' + f[3] + ')' : '') + '</span><input class="in num ltr" type="number" step="' + f[4] + '" data-lab="' + f[0] + '"></label>'; }).join('') + '</div>' +
+      '<label class="f" style="max-width:360px"><span>' + t('استخدام الأرض (لمقارنة التلوث بالحد المناسب)', 'Land use (to compare contamination with the right limit)') + '</span><select class="in" id="lbUse"><option value="res">' + t('سكني', 'Residential') + '</option><option value="agri">' + t('زراعي', 'Agricultural') + '</option></select></label>' +
+      LAB.SECTIONS.map(function (sec) { return '<details class="more"' + (sec[0] === 'build' ? ' open' : '') + '><summary>' + esc(t(sec[1], sec[2])) + '</summary><div class="grid3">' + LAB.FIELDS.filter(function (f) { return f[5] === sec[0]; }).map(function (f) { return '<label class="f"><span>' + esc(t(f[1], f[2])) + (f[3] ? ' (' + f[3] + ')' : '') + '</span><input class="in num ltr" type="number" step="' + f[4] + '" data-lab="' + f[0] + '"></label>'; }).join('') + '</div></details>'; }).join('') +
+      '<p class="small mute" style="margin:0">' + t('أدخل ما في ورقة المختبر فقط، واترك الباقي فارغًا.', 'Enter only what is on the lab sheet and leave the rest empty.') + '</p>' +
       '<div class="row-btns"><button class="btn primary">' + t('اقرأ النتائج واحفظها', 'Read and save the results') + '</button></div></form><div id="labOut"></div><h2 style="margin:8px 0 0;font-size:20px">' + t('تحاليل سابقة', 'Earlier analyses') + '</h2><div class="list" id="labList"></div>';
     IA.api('plots.list').then(function (list) { $('#lbPlot').innerHTML += list.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === S.plotId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join(''); }).catch(function () {});
     $('#labF').addEventListener('submit', function (e) {
       e.preventDefault(); var v = {}; $$('[data-lab]').forEach(function (i) { v[i.dataset.lab] = i.value; });
-      var ev = LAB.evaluate(v); if (!ev.rows.length) return IA.toast(t('أدخل قيمة واحدة على الأقل.', 'Enter at least one value.'), 'bad');
+      var ev = LAB.evaluate(v, { use: $('#lbUse').value }); if (!ev.rows.length) return IA.toast(t('أدخل قيمة واحدة على الأقل.', 'Enter at least one value.'), 'bad');
       $('#labOut').innerHTML = labTable(ev);
       IA.api('labs.save', { plotId: $('#lbPlot').value, sample: $('#lbS').value, depth: $('#lbD').value, lab: $('#lbL').value, date: $('#lbT').value, values: v, evaluation: ev.rows.map(function (r) { return [r.key, r.value, r.cls, r.level]; }), level: ev.level })
         .then(function () { IA.toast(t('حُفظ التحليل.', 'Analysis saved.'), 'ok'); labList(); }).catch(function (x) { IA.toast(x.message, 'bad'); });
@@ -341,15 +376,16 @@
   }
 
   /* ================================================================ field requests */
-  var SVC = { archive: ['صور تاريخية أقدم للأرض (1960–1984) يجهزها الفريق', 'Older historical images of the land (1960–1984), prepared by the team'], gps: ['مسح حدود القطعة بجهاز GPS', 'GPS survey of the plot boundary'], visit: ['زيارة موقع وتحقق من الخدمات المحيطة', 'Site visit and check of the services around'], sample: ['أخذ عينة تربة وتحليلها مختبريًا', 'Soil sampling and lab analysis'], resistivity: ['جسّ كهربائي للمياه الجوفية', 'Resistivity sounding for groundwater'], full: ['فحص ميداني شامل', 'Full field inspection'] };
+  var SVC = { insar: ['قياس هبوط الأرض برادار Sentinel-1 (InSAR)', 'Ground subsidence measurement with Sentinel-1 radar (InSAR)'], archive: ['صور تاريخية أقدم للأرض (1960–1984) يجهزها الفريق', 'Older historical images of the land (1960–1984), prepared by the team'], gps: ['مسح حدود القطعة بجهاز GPS', 'GPS survey of the plot boundary'], visit: ['زيارة موقع وتحقق من الخدمات المحيطة', 'Site visit and check of the services around'], sample: ['أخذ عينة تربة وتحليلها مختبريًا', 'Soil sampling and lab analysis'], resistivity: ['جسّ كهربائي للمياه الجوفية', 'Resistivity sounding for groundwater'], full: ['فحص ميداني شامل', 'Full field inspection'] };
   var FST = { new: ['جديد', 'New', 'info'], scheduled: ['مجدول', 'Scheduled', 'warn'], done: ['منجز', 'Done', 'ok'], cancelled: ['ملغى', 'Cancelled', 'idle'] };
   function renderField() {
     var pg = $('#fieldPage');
     pg.innerHTML = '<h1>' + t('الطلبات الميدانية', 'Field requests') + '</h1><p class="lead">' + t('ما لا يُحسم عن بُعد يذهب إليه فريق افحص أرضي. كل خدمة تُطلب وحدها.', 'What cannot be settled remotely, the Ifhas Ardhi team visits. Each service is ordered on its own.') + '</p>' +
       '<form class="card" id="fF" style="display:grid;gap:14px"><div class="grid2"><label class="f"><span>' + t('الخدمة', 'Service') + '</span><select class="in" id="fS">' + Object.keys(SVC).map(function (k) { return '<option value="' + k + '"' + (S.fieldKind === k ? ' selected' : '') + '>' + esc(t(SVC[k][0], SVC[k][1])) + '</option>'; }).join('') + '</select></label><label class="f"><span>' + t('القطعة', 'Plot') + '</span><select class="in" id="fP"><option value="">' + t('— قطعة غير محفوظة —', '— unsaved plot —') + '</option></select></label></div>' +
       '<div class="grid2"><label class="f"><span>' + t('هاتف التواصل', 'Contact phone') + '</span><input class="in ltr" id="fT" inputmode="tel" autocomplete="tel"></label><label class="f"><span>' + t('الموقع أو العنوان', 'Location or address') + '</span><input class="in" id="fA"></label></div>' +
-      '<label class="f"><span>' + t('ملاحظات', 'Notes') + '</span><textarea class="in" id="fN"></textarea></label><div class="row-btns"><button class="btn primary">' + t('أرسل الطلب', 'Send the request') + '</button></div></form><h2 style="margin:8px 0 0;font-size:20px">' + t('الطلبات', 'Requests') + '</h2><div class="list" id="fList"></div>';
+      '<label class="f"><span>' + t('ملاحظات', 'Notes') + '</span><textarea class="in" id="fN"></textarea></label><div class="row-btns"><button class="btn primary">' + t('أرسل الطلب', 'Send the request') + '</button></div></form><h2 style="margin:8px 0 0;font-size:20px">' + t('الطلبات', 'Requests') + '</h2><div class="list" id="fList"></div>' + (staff() ? visitFormHtml() : '');
     S.fieldKind = '';
+    if (staff()) bindVisit();
     if (S.ring.length >= 3) { var c = G.centroid(S.ring); $('#fA').value = c[0].toFixed(6) + ', ' + c[1].toFixed(6); }
     IA.api('plots.list').then(function (list) { $('#fP').innerHTML += list.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === S.plotId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join(''); }).catch(function () {});
     $('#fF').addEventListener('submit', function (e) {
@@ -359,6 +395,37 @@
     });
     fieldList();
   }
+  /* ---------------------------------------------------------------- field visit form (team) */
+  var VQ = [
+    ['landClass', 'sel', 'صنف الأرض حسب سندها', 'Land class on its title deed', [['res', 'سكني', 'Residential'], ['agri', 'زراعي', 'Agricultural'], ['ind', 'صناعي', 'Industrial'], ['com', 'تجاري', 'Commercial'], ['unk', 'غير معروف', 'Unknown']]],
+    ['road', 'sel', 'الطريق إلى القطعة', 'Road to the plot', [['paved', 'معبّد', 'Paved'], ['gravel', 'مفروش بالحصى', 'Gravel'], ['dirt', 'ترابي', 'Dirt'], ['none', 'لا يوجد', 'None']]],
+    ['power', 'chk', 'كهرباء وطنية قريبة', 'Grid electricity nearby'], ['tap', 'chk', 'ماء إسالة', 'Mains water'], ['sewer', 'chk', 'مجاري', 'Sewer'],
+    ['ponding', 'chk', 'آثار تجمّع مياه أو غمر', 'Signs of ponding or flooding'], ['cracks', 'chk', 'تشققات في المباني المجاورة', 'Cracks in nearby buildings'], ['salt', 'chk', 'أملاح ظاهرة على السطح', 'Visible salt on the surface'], ['sand', 'chk', 'رمال زاحفة', 'Drifting sand'],
+    ['wellLevel', 'num', 'منسوب الماء في أقرب بئر (م تحت السطح)', 'Water level in the nearest well (m below ground)'], ['wellEc', 'num', 'إيصالية ماء البئر (dS/m)', 'Well water conductivity (dS/m)'], ['wellDist', 'num', 'بعد البئر عن القطعة (م)', 'Distance of the well from the plot (m)'],
+    ['restrict', 'txt', 'قيود ظاهرة (موقع أثري، ضغط عالٍ، أنبوب، مقلع، مكب، مقبرة)', 'Visible restrictions (heritage site, power line, pipeline, quarry, landfill, cemetery)'],
+    ['services', 'txt', 'خدمات تأكدت منها ميدانيًا', 'Services confirmed on site'],
+    ['verdict', 'txt', 'خلاصة المختص', 'Specialist conclusion']
+  ];
+  function visitFormHtml() {
+    return '<h2 style="margin:16px 0 0;font-size:20px">' + t('نموذج الزيارة الميدانية', 'Field visit form') + '</h2><form class="card" id="vF" style="display:grid;gap:12px"><div class="grid2"><label class="f"><span>' + t('القطعة', 'Plot') + '</span><select class="in" id="vP"></select></label><label class="f"><span>' + t('تاريخ الزيارة', 'Visit date') + '</span><input class="in ltr" type="date" id="vD" value="' + IA.today() + '"></label></div>' +
+      '<div class="grid2">' + VQ.filter(function (q) { return q[1] === 'sel'; }).map(function (q) { return '<label class="f"><span>' + esc(t(q[2], q[3])) + '</span><select class="in" data-vq="' + q[0] + '">' + q[4].map(function (o) { return '<option value="' + o[0] + '">' + esc(t(o[1], o[2])) + '</option>'; }).join('') + '</select></label>'; }).join('') + '</div>' +
+      '<div class="chips">' + VQ.filter(function (q) { return q[1] === 'chk'; }).map(function (q) { return '<label class="chip" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-vq="' + q[0] + '"> ' + esc(t(q[2], q[3])) + '</label>'; }).join('') + '</div>' +
+      '<div class="grid3">' + VQ.filter(function (q) { return q[1] === 'num'; }).map(function (q) { return '<label class="f"><span>' + esc(t(q[2], q[3])) + '</span><input class="in num ltr" type="number" step="0.01" data-vq="' + q[0] + '"></label>'; }).join('') + '</div>' +
+      VQ.filter(function (q) { return q[1] === 'txt'; }).map(function (q) { return '<label class="f"><span>' + esc(t(q[2], q[3])) + '</span><textarea class="in" style="min-height:64px" data-vq="' + q[0] + '"></textarea></label>'; }).join('') +
+      '<div class="row-btns"><button class="btn primary">' + t('احفظ نتائج الزيارة', 'Save the visit results') + '</button></div><p class="small mute" style="margin:0">' + t('النتائج تظهر في تقرير القطعة بعنوان «الزيارة الميدانية»، ومنسوب البئر يُضاف إلى قاعدة الآبار.', 'The results appear in the plot report under «Site visit», and the well level is added to the well records.') + '</p></form>';
+  }
+  function bindVisit() {
+    IA.api('plots.list').then(function (list) { $('#vP').innerHTML = list.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === S.plotId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join(''); }).catch(function () {});
+    $('#vF').addEventListener('submit', function (e) {
+      e.preventDefault(); var d = {}; $$('[data-vq]').forEach(function (el) { d[el.dataset.vq] = el.type === 'checkbox' ? el.checked : el.value.trim(); });
+      if (!$('#vP').value) return IA.toast(t('احفظ القطعة أولًا ثم اخترها.', 'Save the plot first, then choose it.'), 'bad');
+      IA.api('visit.save', { plotId: $('#vP').value, date: $('#vD').value, data: d }).then(function () {
+        IA.toast(t('حُفظت نتائج الزيارة.', 'Visit results saved.'), 'ok');
+        if (d.wellLevel !== '' && S.ring.length >= 3) { var c = G.centroid(S.ring); IA.api('wells.add', { lat: c[0], lon: c[1], depth_m: '', water_level_m: d.wellLevel, quality: d.wellEc ? 'EC ' + d.wellEc + ' dS/m' : '', source: t('زيارة ميدانية — على بعد ', 'Site visit — ') + (d.wellDist || '?') + t(' م من القطعة', ' m from the plot'), date: $('#vD').value }).catch(function () {}); }
+      }).catch(function (x) { IA.toast(x.message, 'bad'); });
+    });
+  }
+  C.VQ = VQ;
   function fieldList() {
     var box = $('#fList'); if (!box) return;
     IA.api('field.list').then(function (list) {

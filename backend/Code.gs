@@ -22,6 +22,7 @@ var SCHEMA = {
   Labs: ['id', 'plotId', 'owner', 'sample', 'depth', 'lab', 'date', 'values', 'evaluation', 'level', 'created'],
   FieldRequests: ['id', 'username', 'plotId', 'service', 'phone', 'address', 'notes', 'status', 'created', 'updated'],
   Wells: ['id', 'lat', 'lon', 'depth_m', 'water_level_m', 'quality', 'source', 'date', 'addedBy', 'verified', 'created'],
+  Visits: ['id', 'plotId', 'date', 'visitor', 'data', 'created'],
   Imagery: ['id', 'plotId', 'source', 'date', 'n', 's', 'e', 'w', 'fileId', 'note', 'status', 'addedBy', 'created', 'reviewedBy'],
   Settings: ['key', 'value'],
   Log: ['time', 'username', 'action', 'detail']
@@ -77,6 +78,8 @@ function doPost(e) {
       'wells.near': function () { return wellsNear_(d); },
       'wells.list': function () { return rows_('Wells').sort(function (a, b) { return a.created < b.created ? 1 : -1; }).slice(0, 500); },
       'wells.add': function () { return wellsAdd_(u, d); },
+      'visit.save': function () { need_(u, 'staff'); return visitSave_(u, d); },
+      'visit.list': function () { return visitList_(u, d); },
       'imagery.list': function () { return imageryList_(u, d); },
       'imagery.add': function () { need_(u, 'staff'); return imageryAdd_(u, d); },
       'imagery.review': function () { need_(u, 'staff'); return update_('Imagery', 'id', d.id, { status: d.status === 'reviewed' ? 'reviewed' : 'pending', reviewedBy: u.username }); },
@@ -204,7 +207,7 @@ function labsList_(u) {
 }
 function fieldRequest_(u, d) {
   var id = 'F-' + id_();
-  withLock_(function () { append_('FieldRequests', { id: id, username: u.username, plotId: d.plotId || '', service: oneOf_(d.service, ['gps', 'visit', 'sample', 'resistivity', 'full', 'archive']), phone: String(d.phone || '').slice(0, 30), address: String(d.address || '').slice(0, 200), notes: String(d.notes || '').slice(0, 2000), status: 'new', created: now_(), updated: now_() }); });
+  withLock_(function () { append_('FieldRequests', { id: id, username: u.username, plotId: d.plotId || '', service: oneOf_(d.service, ['gps', 'visit', 'sample', 'resistivity', 'full', 'archive', 'insar']), phone: String(d.phone || '').slice(0, 30), address: String(d.address || '').slice(0, 200), notes: String(d.notes || '').slice(0, 2000), status: 'new', created: now_(), updated: now_() }); });
   return { id: id };
 }
 function fieldList_(u) { return rows_('FieldRequests').filter(function (x) { return isStaff_(u) || x.username === u.username; }).sort(function (a, b) { return String(a.created) < String(b.created) ? 1 : -1; }).slice(0, 300); }
@@ -217,6 +220,18 @@ function wellsAdd_(u, d) {
 function wellsNear_(d) {
   var la = +d.lat, lo = +d.lon, km = Math.min(50, +d.km || 5);
   return rows_('Wells').filter(function (w) { return dist_(la, lo, +w.lat, +w.lon) <= km * 1000; }).slice(0, 100);
+}
+
+/* ------------------------------------------------------------------ field visit form */
+function visitSave_(u, d) {
+  var p = find_('Plots', 'id', d.plotId); if (!p) throw msg_('احفظ القطعة أولًا.', 'Save the plot first.');
+  var id = 'V-' + id_(), txt = JSON.stringify(d.data || {}); if (txt.length > 40000) throw msg_('النموذج أطول من المسموح.', 'The form is too long.');
+  withLock_(function () { append_('Visits', { id: id, plotId: d.plotId, date: String(d.date || '').slice(0, 10), visitor: u.name || u.username, data: txt, created: now_() }); });
+  return { id: id };
+}
+function visitList_(u, d) {
+  var p = find_('Plots', 'id', d.plotId); if (!p || (p.owner !== u.username && !isStaff_(u))) return [];
+  return rows_('Visits').filter(function (x) { return x.plotId === d.plotId; }).map(function (x) { x.data = JSON.parse(x.data || '{}'); return x; }).sort(function (a, b) { return String(a.date) < String(b.date) ? 1 : -1; });
 }
 
 /* ------------------------------------------------------------------ historical imagery georeferenced by the team (stored in Google Drive) */
