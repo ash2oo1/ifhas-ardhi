@@ -33,10 +33,12 @@
   var map, base = {}, baseKey = 'sat', poly, vtx = [], circle, svcLayer, wbLayer;
   function initMap() {
     map = L.map('map', { zoomControl: true, attributionControl: true }).setView([33.31, 44.37], 11); map.attributionControl.setPrefix(false);
-    var A = 'Esri, Maxar, Earthstar Geographics';
-    base.sat = L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: A }),
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 })]);
-    base.street = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri' });
+    var A = 'Esri, Vantor, Earthstar Geographics', K = IA.cfg.esriKey, tk = K ? '?token=' + encodeURIComponent(K) : '', ST = 'https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/';
+    /* with an ArcGIS Location Platform key the licensed endpoints are used; without one, the public endpoints (evaluation only) */
+    base.sat = L.layerGroup([L.tileLayer(K ? 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' + tk : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: A }),
+      K ? L.tileLayer(ST + 'imagery/labels/static/tile/{z}/{y}/{x}' + tk, { tileSize: 512, zoomOffset: -1, maxZoom: 20 }) : L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 })]);
+    base.street = K ? L.tileLayer(ST + 'streets/static/tile/{z}/{y}/{x}' + tk, { tileSize: 512, zoomOffset: -1, maxZoom: 20, attribution: 'Esri' }) : L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri' });
+    map.attributionControl.addAttribution('© OpenStreetMap contributors (ODbL) · Copernicus · USGS · NASA');
     base.sat.addTo(map);
     svcLayer = L.layerGroup().addTo(map);
     map.on('click', onMapClick);
@@ -137,7 +139,7 @@
     if (id === 'history') h += '<b style="font-size:14px">' + t('صور لاندسات الأقدم (1973–2013)', 'Older Landsat images (1973–2013)') + '</b><p class="small mute">' + t('دقة 79 م حتى 1982 و30 م بعدها: تُظهر الحقول والأنهار والعمران حول القطعة، وليست تفاصيل القطعة نفسها.', '79 m up to 1982 and 30 m after: they show the fields, rivers and buildings around the plot, not the details of the plot itself.') + '</p><div class="chips" id="lsY">' + [1973, 1976, 1979, 1982, 1985, 1988, 1991, 1994, 1997, 2000, 2003, 2006, 2009, 2011, 2013].map(function (y) { return '<button class="chip" data-ly="' + y + '">' + y + '</button>'; }).join('') + '</div><div id="lsOut" class="small mute"></div><div id="archBox" style="display:grid;gap:10px"></div>';
     if (id === 'subsidence') h += '<div><button class="btn sm accent" data-field="insar">' + t('اطلب قياس هبوط الأرض بالرادار', 'Request a radar subsidence measurement') + '</button></div>';
     if (r.data && r.data.overlay) h += '<div class="row-btns"><button class="btn sm" data-ov="' + id + '">' + t('اعرض على الخريطة: ', 'Show on the map: ') + esc(t(r.data.overlay.name[0], r.data.overlay.name[1])) + '</button>' + (r.data.overlay2 ? '<button class="btn sm" data-ov2="' + id + '">' + t('قارن بـ ', 'Compare with ') + esc(t(r.data.overlay2.name[0], r.data.overlay2.name[1])) + '</button>' : '') + '</div>';
-    if (id === 'latest') h += '<div class="row-btns"><button class="btn sm accent" id="bMon">' + t('راقب هذه القطعة يوميًا', 'Monitor this plot daily') + '</button><button class="btn sm" data-field="tasking">' + t('اطلب صورة حديثة عالية الدقة (30–50 سم)', 'Order a fresh high-resolution image (30–50 cm)') + '</button></div><p class="small mute" id="monMsg" style="margin:0"></p>';
+    if (id === 'latest') h += '<div class="row-btns"><button class="btn sm accent" id="bMon">' + t('راقب هذه القطعة يوميًا', 'Monitor this plot daily') + '</button></div><p class="small mute" id="monMsg" style="margin:0"></p>';
     if (id === 'flood') h += '<div><button class="btn sm" data-ovk="glofas">' + t('اعرض خريطة فيضان الـ 100 سنة', 'Show the 100-year flood map') + '</button></div>';
     if (id === 'water' && (!r.data || !r.data.wells.length)) h += '<div><button class="btn sm accent" data-field="resistivity">' + t('اطلب جسًّا كهربائيًا للمياه الجوفية', 'Request a resistivity sounding for groundwater') + '</button></div>';
     if (r.note) h += '<p class="small mute">' + esc(r.note) + '</p>';
@@ -251,7 +253,7 @@
   /* ---------------------------------------------------------------- hazard map layers */
   var OV = {}, ovOn = {};
   function ovDefs() {
-    var d = [['hill', t('التضاريس المظللة', 'Shaded relief')], ['glofas', t('فيضان نهري كل 100 سنة', '100-year river flood')]];
+    var d = [['glofas', t('فيضان نهري كل 100 سنة', '100-year river flood')]];
     Object.keys(S.results).forEach(function (k) { var r = S.results[k]; if (r && r.data && r.data.overlay) d.push(['res:' + k, t(r.data.overlay.name[0], r.data.overlay.name[1])]); if (r && r.data && r.data.overlay2) d.push(['res2:' + k, t(r.data.overlay2.name[0], r.data.overlay2.name[1])]); });
     return d;
   }
@@ -363,15 +365,13 @@
     var SA = window.SATS, pg = $('#satsPage'); if (!SA) return;
     var keys = ['all'].concat(Object.keys(SA.ACC));
     var rows = SA.ROWS.filter(function (r) { return satF === 'all' || r[0] === satF; });
-    var used = {}; rows.forEach(function (r) { used[r[8]] = 1; });
-    pg.innerHTML = '<h1>' + t('الأقمار الصناعية', 'Satellites') + '</h1><p class="lead">' + t('أهم أقمار تصوير الأرض في العالم، وكيف تصل كل منها إلى أرضك: ما يعمل داخل النظام الآن، وما هو مجاني ويعالجه الفريق، وما يُطلب تجاريًا، وما هو عسكري لا يُباع.', 'The world\'s key Earth-imaging satellites, and how each reaches your land: what runs inside the system now, what is free and processed by the team, what is ordered commercially, and what is military and not sold.') + '</p>' +
+    var used = {}; rows.forEach(function (r) { used[r[8]] = 1; if (r[10]) used[r[10]] = 1; });
+    pg.innerHTML = '<h1>' + t('الأقمار الصناعية', 'Satellites') + '</h1><p class="lead">' + t('الأقمار الصناعية والبيانات الفضائية التي يقيس بها افحص أرضي فعلًا. كلها مجانية، وترخيصها يسمح باستخدامها في خدمة مدفوعة مع ذكر المصدر.', 'The satellites and space data Ifhas Ardhi actually measures with. All are free, and their licences allow use in a paid service with attribution.') + '</p>' +
       '<div class="chips" id="satF">' + keys.map(function (k) { return '<button class="chip' + (satF === k ? ' on' : '') + '" data-sf="' + k + '">' + (k === 'all' ? t('الكل', 'All') : esc(t(SA.ACC[k][0], SA.ACC[k][1]))) + ' <span class="num mute">' + (k === 'all' ? SA.ROWS.length : SA.ROWS.filter(function (r) { return r[0] === k; }).length) + '</span></button>'; }).join('') + '</div>' +
-      '<div class="tbl-wrap card" style="padding:0"><table class="tbl"><thead><tr><th>' + t('القمر', 'Satellite') + '</th><th>' + t('الجهة', 'Operator') + '</th><th>' + t('النوع', 'Type') + '</th><th>' + t('السنوات', 'Years') + '</th><th>' + t('الدقة', 'Resolution') + '</th><th>' + t('ما يفيد في فحص الأرض', 'Use for land checks') + '</th><th>' + t('الوصول', 'Access') + '</th></tr></thead><tbody>' +
-      rows.map(function (r) { var A = SA.ACC[r[0]], T = SA.TYP[r[1]] || ['', '']; return '<tr><td class="ltr"><b>' + esc(r[2]) + '</b><br><a class="small" target="_blank" rel="noopener" href="' + esc(SA.SRC[r[8]][1]) + '">' + t('المصدر', 'source') + '</a></td><td class="ltr small">' + esc(r[3]) + '</td><td>' + esc(t(T[0], T[1])) + '</td><td class="num ltr">' + esc(r[4]) + '</td><td class="num ltr">' + esc(r[5]) + '</td><td class="small">' + esc(t(r[6], r[7])) + '</td><td><span class="pill ' + A[2] + '">' + esc(t(A[0], A[1])) + '</span>' + (r[0] === 'buy' ? '<br><button class="btn sm" style="margin-top:6px" data-task="' + esc(r[2]) + '">' + t('اطلب صورة', 'Order an image') + '</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
-      '<p class="small mute">' + t('الصور التجارية تُطلب عبر الفريق ويُحدَّد سعرها لكل طلب بحسب القمر والمساحة وكون الصورة من الأرشيف أو تصويرًا جديدًا. صور الأقمار العسكرية الحديثة لا تُباع لأي جهة مدنية؛ المتاح منها هو الأرشيف المرفوعة عنه السرية (1960–1984).', 'Commercial images are ordered through the team and priced per order by satellite, area, and archive versus new capture. Modern military satellite images are not sold to civilians; what is available is the declassified archive (1960–1984).') + '</p>' +
+      '<div class="tbl-wrap card" style="padding:0"><table class="tbl"><thead><tr><th>' + t('القمر', 'Satellite') + '</th><th>' + t('الجهة', 'Operator') + '</th><th>' + t('النوع', 'Type') + '</th><th>' + t('السنوات', 'Years') + '</th><th>' + t('الدقة', 'Resolution') + '</th><th>' + t('ما يفيد في فحص الأرض', 'Use for land checks') + '</th><th>' + t('الترخيص', 'Licence') + '</th><th>' + t('الوصول', 'Access') + '</th></tr></thead><tbody>' +
+      rows.map(function (r) { var A = SA.ACC[r[0]], T = SA.TYP[r[1]] || ['', '']; return '<tr><td class="ltr"><b>' + esc(r[2]) + '</b><br><a class="small" target="_blank" rel="noopener" href="' + esc(SA.SRC[r[8]][1]) + '">' + t('المصدر', 'source') + '</a></td><td class="ltr small">' + esc(r[3]) + '</td><td>' + esc(t(T[0], T[1])) + '</td><td class="num ltr">' + esc(r[4]) + '</td><td class="num ltr">' + esc(r[5]) + '</td><td class="small">' + esc(t(r[6], r[7])) + '</td><td class="small">' + esc(t(r[9][0], r[9][1])) + (r[10] ? '<br><a target="_blank" rel="noopener" href="' + esc(SA.SRC[r[10]][1]) + '">' + t('نص الترخيص', 'licence text') + '</a>' : '') + '</td><td><span class="pill ' + A[2] + '">' + esc(t(A[0], A[1])) + '</span></td></tr>'; }).join('') + '</tbody></table></div>' +
       '<details class="more"><summary>' + t('مصادر هذه الصفحة', 'Sources for this page') + '</summary><ul class="small">' + Object.keys(used).map(function (k) { return '<li class="ltr"><a target="_blank" rel="noopener" href="' + esc(SA.SRC[k][1]) + '">' + esc(SA.SRC[k][0]) + '</a></li>'; }).join('') + '</ul></details>';
     $$('[data-sf]', pg).forEach(function (b) { b.onclick = function () { satF = b.dataset.sf; renderSats(); }; });
-    $$('[data-task]', pg).forEach(function (b) { b.onclick = function () { openField('tasking', t('القمر المطلوب: ', 'Requested satellite: ') + b.dataset.task); }; });
   }
 
   /* ================================================================ lab analysis */
@@ -405,7 +405,7 @@
   }
 
   /* ================================================================ field requests */
-  var SVC = { tasking: ['صورة حديثة عالية الدقة بطلب من قمر تجاري (30–50 سم)', 'Fresh high-resolution image ordered from a commercial satellite (30–50 cm)'], insar: ['قياس هبوط الأرض برادار Sentinel-1 (InSAR)', 'Ground subsidence measurement with Sentinel-1 radar (InSAR)'], archive: ['صور تاريخية أقدم للأرض (1960–1984) يجهزها الفريق', 'Older historical images of the land (1960–1984), prepared by the team'], gps: ['مسح حدود القطعة بجهاز GPS', 'GPS survey of the plot boundary'], visit: ['زيارة موقع وتحقق من الخدمات المحيطة', 'Site visit and check of the services around'], sample: ['أخذ عينة تربة وتحليلها مختبريًا', 'Soil sampling and lab analysis'], resistivity: ['جسّ كهربائي للمياه الجوفية', 'Resistivity sounding for groundwater'], full: ['فحص ميداني شامل', 'Full field inspection'] };
+  var SVC = { insar: ['قياس هبوط الأرض برادار Sentinel-1 (InSAR)', 'Ground subsidence measurement with Sentinel-1 radar (InSAR)'], archive: ['صور تاريخية أقدم للأرض (1960–1984) يجهزها الفريق', 'Older historical images of the land (1960–1984), prepared by the team'], gps: ['مسح حدود القطعة بجهاز GPS', 'GPS survey of the plot boundary'], visit: ['زيارة موقع وتحقق من الخدمات المحيطة', 'Site visit and check of the services around'], sample: ['أخذ عينة تربة وتحليلها مختبريًا', 'Soil sampling and lab analysis'], resistivity: ['جسّ كهربائي للمياه الجوفية', 'Resistivity sounding for groundwater'], full: ['فحص ميداني شامل', 'Full field inspection'] };
   var FST = { new: ['جديد', 'New', 'info'], scheduled: ['مجدول', 'Scheduled', 'warn'], done: ['منجز', 'Done', 'ok'], cancelled: ['ملغى', 'Cancelled', 'idle'] };
   function renderField() {
     var pg = $('#fieldPage');

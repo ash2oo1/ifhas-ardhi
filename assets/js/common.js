@@ -9,6 +9,8 @@
   IA.cfg = {
     api: 'https://script.google.com/macros/s/AKfycbz0FIMkRU9J5aPCVQLqQ8vormuy3xBMCi93FzOA7cceazwx_LX5wiSAtwI2gEoDqNpY/exec',
     whatsapp: '9647739949727',
+    /* ArcGIS Location Platform API key (free: 2 million basemap tiles a month). Needed for commercial use of the satellite basemap. */
+    esriKey: '',
     email: 'alishandal12@gmail.com',
     sessionKey: 'ia_session',
     langKey: 'ia_lang'

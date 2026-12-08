@@ -55,9 +55,11 @@
     var r1 = Math.max(150, Math.sqrt(ctx.area) / 2 + 120), r2 = r1 * 4, ring1 = [], ring2 = [];
     for (i = 0; i < 12; i++) { ring1.push(G.offset(ctx.c, i * 30, r1)); ring2.push(G.offset(ctx.c, i * 30, r2)); }
     pts = inside.concat(ring1, ring2);
-    var url = 'https://api.open-meteo.com/v1/elevation?latitude=' + pts.map(function (p) { return p[0].toFixed(5); }).join(',') + '&longitude=' + pts.map(function (p) { return p[1].toFixed(5); }).join(',');
-    return IA.getJSON(url, { timeout: 20000 }).then(function (j) {
-      var E = j.elevation || []; if (E.length !== pts.length) throw new Error(t('خدمة الارتفاعات لم تُرجع كل النقاط.', 'The elevation service did not return every point.'));
+    var box = G.boxAround(ctx.c, r2 + 150), DEM = null;
+    return C._dem(box, 256).then(function (L) {
+      DEM = L;
+      var zAt = function (p) { var x = Math.min(L.w - 1, Math.max(0, Math.floor((p[1] - L.b.w) / (L.b.e - L.b.w) * L.w))), y = Math.min(L.h - 1, Math.max(0, Math.floor((L.b.n - p[0]) / (L.b.n - L.b.s) * L.h))); return L.z[y * L.w + x]; };
+      var E = pts.map(zAt);
       var mean = function (a) { return a.reduce(function (s, v) { return s + v; }, 0) / a.length; };
       var eIn = E.slice(0, inside.length), e1 = E.slice(inside.length, inside.length + 12), e2 = E.slice(inside.length + 12);
       var zP = mean(eIn), z1 = mean(e1), z2 = mean(e2), rel1 = zP - z1, rel2 = zP - z2;
@@ -68,13 +70,16 @@
       else if (rel1 < -0.3) { score = 65; level = 'warn'; summary = t('القطعة أخفض قليلًا من محيطها (' + F(-rel1, 1) + ' م). يُنصح بتعلية الأرض أو تصريف المياه قبل البناء.', 'The plot is slightly lower than its surroundings (' + F(-rel1, 1) + ' m). Raising the ground or draining it before building is advised.'); }
       else summary = t('القطعة ليست أخفض من محيطها، فلا يُتوقع أن تتجمع فيها مياه الأمطار.', 'The plot is not lower than its surroundings, so rain water is not expected to pond on it.');
       if (slope > 15) { score = Math.min(score, 60); level = level === 'bad' ? 'bad' : 'warn'; summary += ' ' + t('الانحدار العام حولها شديد (' + F(slope, 0) + ' %)، وقد يحتاج البناء إلى تسوية وجدران ساندة.', 'The general slope around it is steep (' + F(slope, 0) + ' %); building may need levelling and retaining walls.'); }
-      return { id: 'terrain', level: level, score: score, summary: summary, conf: 'global', src: 'Copernicus DEM (ESA) · ±2–4 m vertical',
+      var cv = document.createElement('canvas'); cv.width = DEM.w; cv.height = DEM.h; var g2 = cv.getContext('2d'), im = g2.createImageData(DEM.w, DEM.h), cs = (2 * (r2 + 150)) / DEM.w, Z = DEM.z, Wd = DEM.w;
+      for (var yy = 1; yy < DEM.h - 1; yy++) for (var xx = 1; xx < Wd - 1; xx++) { var q = yy * Wd + xx, dx = (Z[q + 1] - Z[q - 1]) / (2 * cs) * 3, dy = (Z[q + Wd] - Z[q - Wd]) / (2 * cs) * 3, sl = Math.atan(Math.sqrt(dx * dx + dy * dy)), as = Math.atan2(dy, -dx), hs = Math.cos(0.785) * Math.cos(sl) + Math.sin(0.785) * Math.sin(sl) * Math.cos(5.5 - as), v = Math.max(0, Math.min(255, hs * 255)); im.data[4 * q] = im.data[4 * q + 1] = im.data[4 * q + 2] = v; im.data[4 * q + 3] = 170; }
+      g2.putImageData(im, 0, 0);
+      return { id: 'terrain', level: level, score: score, summary: summary, conf: 'global', src: 'Copernicus DEM GLO-30 (© DLR, Airbus, provided under COPERNICUS by the EU and ESA) · ±2–4 m vertical',
         rows: [[t('ارتفاع القطعة فوق سطح البحر', 'Plot elevation above sea level'), F(zP, 0) + t(' م', ' m')],
                [t('الفرق عن المحيط القريب', 'Difference from the near surroundings'), (rel1 >= 0 ? '+' : '') + F(rel1, 1) + t(' م', ' m') + t(' (حلقة ', ' (ring ') + m(r1) + ')', rel1 < -0.3 ? 'warn' : 'ok'],
                [t('الفرق عن المحيط الأبعد', 'Difference from the wider surroundings'), (rel2 >= 0 ? '+' : '') + F(rel2, 1) + t(' م', ' m') + t(' (حلقة ', ' (ring ') + m(r2) + ')'],
                [t('أكبر انحدار عام حولها', 'Steepest general slope around it'), F(slope, 1) + ' %']],
         note: t('الدقة الرأسية لنموذج الارتفاع بضعة أمتار؛ الفروق الصغيرة تُؤكَّد بمسح ميداني.', 'The elevation model is accurate to a few metres vertically; small differences are confirmed by a field survey.'),
-        data: { z: zP, rel1: rel1, rel2: rel2, slope: slope } };
+        data: { z: zP, rel1: rel1, rel2: rel2, slope: slope, overlay: { kind: 'image', url: cv.toDataURL('image/png'), b: box, name: ['التضاريس المظللة', 'Shaded relief'] } } };
     });
   };
 
@@ -127,7 +132,7 @@
     var summary = t('ضمن ' + F(ctx.radiusKm, ctx.radiusKm % 1 ? 1 : 0) + ' كم — منشآت تعليمية: ' + F(cnt(groups.edu)) + '، صحية: ' + F(cnt(groups.health)) + '، خدمية: ' + F(cnt(groups.daily)) + '. ',
       'Within ' + F(ctx.radiusKm) + ' km: ' + F(cnt(groups.edu)) + ' education, ' + F(cnt(groups.health)) + ' health and ' + F(cnt(groups.daily)) + ' daily-service places. ') +
       (isFinite(road.d) ? t('أقرب طريق رئيسي على بعد ' + m(road.d) + '.', 'The nearest main road is ' + m(road.d) + ' away.') : t('لا يوجد طريق رئيسي مسجل ضمن 3 كم.', 'No main road is recorded within 3 km.'));
-    return { id: 'services', level: level, score: s, summary: summary, conf: unverified ? 'global' : 'local', src: t('خرائط عالمية مفتوحة + تحقق فريق افحص أرضي', 'Open world maps + Ifhas Ardhi team verification'),
+    return { id: 'services', level: level, score: s, summary: summary, conf: unverified ? 'global' : 'local', src: t('خرائط عالمية مفتوحة + تحقق فريق افحص أرضي', 'Open world maps + Ifhas Ardhi team verification') + ' · © OpenStreetMap contributors (ODbL)',
       rows: [[t('أقرب مدرسة', 'Nearest school'), sch ? m(sch.d) : t('لا توجد ضمن النطاق', 'none in range'), sch && sch.d <= 1500 ? 'ok' : 'warn'],
              [t('أقرب مستشفى', 'Nearest hospital'), hos ? m(hos.d) : t('لا يوجد ضمن النطاق', 'none in range'), hos && hos.d <= 5000 ? 'ok' : 'warn'],
              [t('أقرب منشأة صحية (أي نوع)', 'Nearest health facility (any)'), hl ? m(hl.d) : '—'],
@@ -235,15 +240,20 @@
         .sort(function (a, b) { return a.d - b.d; }).slice(0, 3);
     }).catch(function () { return []; });
   }
+  /* NASA POWER daily data (last five full years) read through our own endpoint; shared by the soil, sun and nuisance checks */
+  var PWR = {};
+  C.power = function (c) {
+    var k = c[0].toFixed(3) + ',' + c[1].toFixed(3);
+    if (!PWR[k]) { PWR[k] = IA.getJSON('api/power?lat=' + c[0].toFixed(4) + '&lon=' + c[1].toFixed(4), { timeout: 60000 }).then(function (j) { if (!j || !j.ok || !j.dates) throw new Error(t('بيانات المناخ غير متاحة لهذا الموقع.', 'Climate data is not available here.')); return j; }); PWR[k].catch(function () { delete PWR[k]; }); }
+    return PWR[k];
+  };
   function soilClimate(c) {
-    var y = new Date().getFullYear() - 1;
-    var u = 'https://archive-api.open-meteo.com/v1/archive?latitude=' + c[0].toFixed(4) + '&longitude=' + c[1].toFixed(4) + '&start_date=' + y + '-01-01&end_date=' + y + '-12-31&hourly=soil_temperature_0_to_7cm,soil_temperature_28_to_100cm,soil_moisture_0_to_7cm,soil_moisture_28_to_100cm&timezone=GMT';
-    return IA.getJSON(u, { timeout: 60000 }).then(function (j) {
-      var H = j.hourly || {}, T = H.time || [], mo = [];
-      for (var k = 0; k < 12; k++) mo.push({ t0: [], t1: [], m0: [], m1: [] });
-      T.forEach(function (ts, i) { var M = +ts.slice(5, 7) - 1, o = mo[M]; [['t0', 'soil_temperature_0_to_7cm'], ['t1', 'soil_temperature_28_to_100cm'], ['m0', 'soil_moisture_0_to_7cm'], ['m1', 'soil_moisture_28_to_100cm']].forEach(function (p) { var v = (H[p[1]] || [])[i]; if (v != null) o[p[0]].push(v); }); });
+    return C.power(c).then(function (j) {
+      var D = j.dates, y = D[D.length - 1].slice(0, 4), mo = [], P = j.p;
+      for (var k = 0; k < 12; k++) mo.push({ t0: [], m0: [], m1: [] });
+      D.forEach(function (d, i) { if (d.slice(0, 4) !== y) return; var o = mo[+d.slice(4, 6) - 1]; [['t0', 'TS'], ['m0', 'GWETTOP'], ['m1', 'GWETROOT']].forEach(function (q) { var v = (P[q[1]] || [])[i]; if (v != null) o[q[0]].push(v); }); });
       var avg = function (a) { return a.length ? a.reduce(function (s, v) { return s + v; }, 0) / a.length : NaN; };
-      return { year: y, months: mo.map(function (o) { return { t0: avg(o.t0), t0max: o.t0.length ? Math.max.apply(null, o.t0) : NaN, t1: avg(o.t1), m0: avg(o.m0), m1: avg(o.m1) }; }) };
+      return { year: y, months: mo.map(function (o) { return { t0: avg(o.t0), t0max: o.t0.length ? Math.max.apply(null, o.t0) : NaN, m0: avg(o.m0), m1: avg(o.m1) }; }) };
     }).catch(function () { return null; });
   }
   C.soil = function (ctx) {
@@ -273,14 +283,14 @@
         }
       }
       if (K) {
-        var mo = K.months, hot = mo.reduce(function (a, b) { return b.t0max > a.t0max ? b : a; }, mo[0]), mins = mo.map(function (o) { return o.m0; }).filter(function (v) { return !isNaN(v); });
-        rows.push([t('حرارة سطح التربة', 'Topsoil temperature') + ' ' + K.year, F(Math.min.apply(null, mo.map(function (o) { return o.t0; }).filter(isFinite)), 0) + '–' + F(Math.max.apply(null, mo.map(function (o) { return o.t0; }).filter(isFinite)), 0) + ' °C' + t(' (متوسط شهري)، والقصوى ', ' (monthly mean), peak ') + F(hot.t0max, 0) + ' °C']);
-        rows.push([t('رطوبة التربة السطحية', 'Topsoil moisture') + ' ' + K.year, F(Math.min.apply(null, mins) * 100, 0) + '–' + F(Math.max.apply(null, mins) * 100, 0) + t(' % حجمًا', ' % by volume')]);
-        rows.push([t('حرارة التربة على عمق 28–100 سم', 'Soil temperature at 28–100 cm'), F(Math.min.apply(null, mo.map(function (o) { return o.t1; }).filter(isFinite)), 0) + '–' + F(Math.max.apply(null, mo.map(function (o) { return o.t1; }).filter(isFinite)), 0) + ' °C']);
+        var mo = K.months, fin = function (key) { return mo.map(function (o) { return o[key]; }).filter(isFinite); }, T0 = fin('t0'), M0 = fin('m0'), M1 = fin('m1'), pk = Math.max.apply(null, mo.map(function (o) { return o.t0max; }).filter(isFinite));
+        if (T0.length) rows.push([t('حرارة سطح الأرض', 'Ground surface temperature') + ' ' + K.year, F(Math.min.apply(null, T0), 0) + '–' + F(Math.max.apply(null, T0), 0) + ' °C' + t(' (متوسط شهري)، وأعلى متوسط يومي ', ' (monthly mean), highest daily mean ') + F(pk, 0) + ' °C']);
+        if (M0.length) rows.push([t('رطوبة التربة السطحية (نسبة التشبع)', 'Surface soil wetness (fraction of saturation)') + ' ' + K.year, F(Math.min.apply(null, M0) * 100, 0) + '–' + F(Math.max.apply(null, M0) * 100, 0) + ' %']);
+        if (M1.length) rows.push([t('رطوبة تربة منطقة الجذور (نسبة التشبع)', 'Root-zone soil wetness (fraction of saturation)'), F(Math.min.apply(null, M1) * 100, 0) + '–' + F(Math.max.apply(null, M1) * 100, 0) + ' %']);
       }
       score = Math.max(30, score);
       var summary = warn.length ? warn.join(' ') : t('لا تظهر في البيانات العالمية مشكلة واضحة في التربة. الجبس والكبريتات لا تُقاس من الفضاء: يلزم تحليل عينة قبل تصميم الأساس.', 'Global data show no clear soil problem. Gypsum and sulphate cannot be measured from space: a sample test is needed before designing the foundation.');
-      return { id: 'soil', level: warn.length ? 'warn' : 'info', score: score, summary: summary, conf: P.length && P[0].d < 5000 ? 'local' : 'global', src: 'ISRIC SoilGrids 250 m · ISRIC WoSIS measured profiles · ERA5 (Copernicus / ECMWF)', rows: rows,
+      return { id: 'soil', level: warn.length ? 'warn' : 'info', score: score, summary: summary, conf: P.length && P[0].d < 5000 ? 'local' : 'global', src: 'ISRIC SoilGrids 250 m (CC BY 4.0) · ISRIC WoSIS measured profiles · NASA POWER (MERRA-2)', rows: rows,
         note: t('النماذج العالمية للتربة تقدير على شبكة 250 م، وليست قياسًا لهذه القطعة. للقرار الهندسي اطلب تحليل عينة.', 'Global soil models are estimates on a 250 m grid, not a measurement of this plot. For engineering decisions order a sample test.'),
         data: { grids: S._err ? null : S, profiles: P, climate: K } };
     });

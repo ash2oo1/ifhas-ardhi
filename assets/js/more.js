@@ -14,7 +14,6 @@
     { id: 'quake', w: 7, ar: 'الزلازل التاريخية', en: 'Historical earthquakes' },
     { id: 'soil', w: 7, ar: 'التربة ومناخها', en: 'Soil and its climate' },
     { id: 'water', w: 5, ar: 'المياه الجوفية والآبار', en: 'Groundwater and wells' },
-    { id: 'air', w: 4, ar: 'جودة الهواء والتلوث', en: 'Air quality and pollution' },
     { id: 'dunes', w: 4, ar: 'زحف الرمال والتصحر', en: 'Sand encroachment and desertification' },
     { id: 'history', w: 3, ar: 'تاريخ الأرض والغطاء الأرضي', en: 'Land history and cover' },
     { id: 'growth', w: 3, ar: 'نمو العمران حولها', en: 'Urban growth around it' },
@@ -36,12 +35,9 @@
   /* ------------------------------------------------------------ shared climate (ERA5 reanalysis, last five full years) */
   var CLIM = {};
   C.climate = function (c) {
-    var k = c[0].toFixed(2) + ',' + c[1].toFixed(2); if (CLIM[k]) return CLIM[k];
-    var Y = new Date().getUTCFullYear(), y0 = Y - 5, y1 = Y - 1;
-    var u = 'https://archive-api.open-meteo.com/v1/archive?latitude=' + c[0].toFixed(4) + '&longitude=' + c[1].toFixed(4) + '&start_date=' + y0 + '-01-01&end_date=' + y1 + '-12-31&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,shortwave_radiation_sum,wind_speed_10m_max,wind_direction_10m_dominant&timezone=GMT';
-    CLIM[k] = IA.getJSON(u, { timeout: 40000 }).then(function (j) {
-      var D = j.daily || {}, n = (D.time || []).length; if (!n) throw new Error(t('بيانات المناخ غير متاحة لهذا الموقع.', 'Climate data is not available here.'));
-      var yrs = (y1 - y0 + 1), tx = D.temperature_2m_max || [], pr = D.precipitation_sum || [], sw = D.shortwave_radiation_sum || [], wd = D.wind_direction_10m_dominant || [], ws = D.wind_speed_10m_max || [];
+    var k = c[0].toFixed(3) + ',' + c[1].toFixed(3); if (CLIM[k]) return CLIM[k];
+    CLIM[k] = C.power(c).then(function (j) {
+      var P = j.p, n = j.dates.length, yrs = n / 365.25, tx = P.T2M_MAX || [], pr = P.PRECTOTCORR || [], sw = P.ALLSKY_SFC_SW_DWN || [], wd = P.WD10M || [], ws = P.WS10M || [];
       var rose = [0, 0, 0, 0, 0, 0, 0, 0], nr = 0, h45 = 0, h50 = 0, tmax = -99, rain = 0;
       for (var i = 0; i < n; i++) {
         if (wd[i] != null) { rose[Math.round(wd[i] / 45) % 8]++; nr++; }
@@ -49,7 +45,7 @@
         if (pr[i] != null) rain += pr[i];
       }
       var top = rose.indexOf(Math.max.apply(null, rose));
-      return { years: y0 + '–' + y1, ghi: mean(sw) / 3.6, rain: rain / yrs, h45: h45 / yrs, h50: h50 / yrs, tmax: tmax, rose: rose.map(function (v) { return nr ? v / nr * 100 : 0; }), windFrom: top * 45, windShare: nr ? rose[top] / nr * 100 : 0, wsMax: Math.max.apply(null, ws.filter(function (v) { return v != null; }).concat([0])) };
+      return { years: j.years, ghi: mean(sw), rain: rain / yrs, h45: h45 / yrs, h50: h50 / yrs, tmax: tmax, rose: rose.map(function (v) { return nr ? v / nr * 100 : 0; }), windFrom: top * 45, windShare: nr ? rose[top] / nr * 100 : 0, wsMean: mean(ws) };
     });
     CLIM[k].catch(function () { delete CLIM[k]; });
     return CLIM[k];
@@ -119,11 +115,11 @@
         rows.push([t('الإشعاع الشمسي السنوي', 'Annual solar radiation'), F(K.ghi * 365, 0) + t(' كيلوواط ساعة/م²', ' kWh/m²')]);
         rows.push([t('أيام بحرارة 45 °م فأكثر في السنة', 'Days a year at 45 °C or more'), F(K.h45, 0), K.h45 >= 30 ? 'warn' : null]);
         rows.push([t('أيام بحرارة 50 °م فأكثر في السنة', 'Days a year at 50 °C or more'), F(K.h50, 1), K.h50 >= 1 ? 'warn' : null]);
-        rows.push([t('أعلى حرارة هواء مسجلة', 'Highest air temperature on record'), F(K.tmax, 1) + ' °C']);
+        rows.push([t('أعلى حرارة هواء في ' + K.years, 'Highest air temperature in ' + K.years), F(K.tmax, 1) + ' °C']);
         rows.push([t('المطر السنوي', 'Annual rainfall'), F(K.rain, 0) + t(' ملم', ' mm')]);
         rows.push([t('الرياح السائدة تهب من', 'The prevailing wind blows from'), compass(K.windFrom) + ' (' + F(K.windShare, 0) + t(' % من الأيام)', ' % of days)')]);
         summary += t('الرياح السائدة تهب من ' + compass(K.windFrom) + '، وتصل حرارة الهواء 45 °م فأكثر نحو ' + F(K.h45, 0) + ' يومًا في السنة.', 'The prevailing wind blows from the ' + compass(K.windFrom) + ', and air temperature reaches 45 °C or more on about ' + F(K.h45, 0) + ' days a year.');
-        src += ' · ERA5 reanalysis (ECMWF Copernicus) ' + K.years;
+        src += ' · NASA POWER (MERRA-2) ' + K.years;
       }
       return { id: 'sun', level: 'info', score: null, conf: 'global', src: src, summary: summary, rows: rows,
         note: t('ساعات الشمس محسوبة لجدار مبني على حدود القطعة بلا ظل من مبانٍ مجاورة. المخطط: مسار الشمس في السماء (المركز = فوق الرأس، والنقاط كل ساعة).', 'Sun hours are computed for a wall built on the plot boundary, with no shade from neighbouring buildings. The chart is the sun path in the sky (centre = overhead, dots every hour).'),
@@ -271,7 +267,7 @@
           } else summary = t('أحدث صورة صافية للقطعة بتاريخ ' + da + '. لا توجد صورة صافية من الموسم نفسه قبل سنة للمقارنة.', 'The latest clear image of the plot is from ' + da + '. No clear image from the same season a year earlier is available to compare.');
           if (va.length < 3) rows.push([t('ملاحظة', 'Note'), t('القطعة صغيرة: ' + va.length + ' بكسل فقط بدقة 10 م', 'Small plot: only ' + va.length + ' pixels at 10 m')]);
           var vb = G.boxAround(ctx.c, Math.max(600, Math.sqrt(ctx.area) * 3)), vq = '&assets=visual&asset_bidx=' + encodeURIComponent('visual|1,2,3') + '&nodata=0';
-          return { id: 'latest', level: level, score: null, conf: 'global', summary: summary, rows: rows, src: 'Copernicus Sentinel-2 L2A (ESA) · ' + da,
+          return { id: 'latest', level: level, score: null, conf: 'global', summary: summary, rows: rows, src: 'Contains modified Copernicus Sentinel data ' + da.slice(0, 4) + ' · Sentinel-2 L2A · ' + da,
             note: t('Sentinel-2 يصوّر كل موقع كل 5 أيام تقريبًا بدقة 10 م؛ يتحدث هذا الفحص كلما شغّلته. فعّل «المراقبة» ليتحقق النظام يوميًا من الصور الجديدة لهذه القطعة.', 'Sentinel-2 images every place about every 5 days at 10 m; this check updates each time you run it. Turn on «monitoring» so the system checks daily for new images of this plot.'),
             data: { date: da, prev: db, share: share, overlay: { kind: 'image', url: G.bboxUrl(vb, 'sentinel-2-l2a', A.id, vq, 900), b: vb, name: ['Sentinel-2 ' + da, 'Sentinel-2 ' + da] },
               overlay2: B ? { kind: 'image', url: G.bboxUrl(vb, 'sentinel-2-l2a', B.id, vq, 900), b: vb, name: ['Sentinel-2 ' + db, 'Sentinel-2 ' + db] } : null, monitor: true } };
@@ -363,7 +359,7 @@
         (notes.length ? t('قريب من القطعة: ', 'Close to the plot: ') + notes.slice(0, 4).join('؛ ') + '.' : t('توجد منشآت ضمن ' + m(R) + ' لكنها على مسافة مريحة من القطعة.', 'There are facilities within ' + m(R) + ', but at a comfortable distance from the plot.'));
       if (K) summary += ' ' + t('الرياح السائدة تهب من ' + compass(K.windFrom) + '؛ ما يقع في هذه الجهة يصل دخانه وروائحه وغباره إلى القطعة أكثر من غيره.', 'The prevailing wind blows from the ' + compass(K.windFrom) + '; whatever lies that way sends its smoke, odours and dust to the plot more than the rest.');
       rows.push([t('عدد المصادر المسجلة ضمن ' + m(R), 'Sources on record within ' + m(R)), F(items.length)]);
-      return { id: 'nuisance', level: level, score: score, summary: summary, conf: 'global', src: t('خرائط عالمية مفتوحة', 'Open world maps') + (K ? ' · ERA5 wind ' + K.years : ''), rows: rows,
+      return { id: 'nuisance', level: level, score: score, summary: summary, conf: 'global', src: '© OpenStreetMap contributors (ODbL)' + (K ? ' · NASA POWER wind ' + K.years : ''), rows: rows,
         note: t('المسافات المعتمدة هنا للتنبيه من تقدير فريق افحص أرضي وليست حدودًا قانونية؛ الحدود الرسمية (حرم الأنابيب وخطوط الضغط العالي والمواقع الأثرية) تحددها الجهات المختصة. المنشآت غير المسجلة في الخرائط يتحقق منها الفريق من الصور وميدانيًا.', 'The alert distances used here are the Ifhas Ardhi team\'s estimates, not legal limits; official setbacks (pipeline corridors, high-voltage lines, heritage sites) are set by the competent authorities. Facilities missing from the maps are checked by the team on images and on site.'),
         data: { overlay: { kind: 'points', pts: items.slice(0, 250).map(function (x) { return { lat: x.lat, lon: x.lon, c: NZ[x.k][7], tip: t(NZ[x.k][0], NZ[x.k][1]) + (x.name ? ' — ' + x.name : '') + ' · ' + (x.inside ? t('داخلها', 'inside') : m(x.d)) }; }), name: ['مصادر الإزعاج والخطر', 'Nuisance and hazard sources'] }, windFrom: K ? K.windFrom : null } };
     });

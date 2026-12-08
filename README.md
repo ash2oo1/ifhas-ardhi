@@ -71,8 +71,20 @@
 - **أماكن Overture** (`assets/js/pmtiles.js` و`/api/ovl` و`/api/ovt` في `worker.js`): تُضاف إلى فحص الخدمات من آخر إصدار شهري.
 - **مراقبة القطع**: تبويب Monitor في الجدول، ودالة `monitorTick` تعمل يوميًا. ينشئ `setup` المشغّل الزمني الخاص بها.
 
-### ملاحظات الترخيص قبل التحول إلى خدمة مدفوعة
+### التراخيص (كل ما يعمل في النظام مجاني ومسموح به في خدمة مدفوعة)
 
-- **جودة الهواء والمناخ والارتفاعات** تُقرأ عبر خدمة Open-Meteo. هي مجانية للاستخدام غير التجاري فقط. عند بيع التقارير يلزم مفتاح تجاري (`apikey`) والخادم `customer-`.
-- **Overture Maps**: تراخيص مفتوحة (ODbL / CDLA). يلزم ذكر المصدر.
-- **Planetary Computer وCopernicus وUSGS**: بيانات مفتوحة. يلزم ذكر المصدر.
+| المصدر | الترخيص | المطلوب |
+|---|---|---|
+| Landsat (USGS) | بلا قيود | ذكر المصدر |
+| Sentinel-1/2 (Copernicus) | مجاني ومفتوح | «Contains modified Copernicus Sentinel data [السنة]» |
+| Copernicus DEM GLO-30 | مجاني، دون قصر على غير التجاري | نص النسبة الخاص بـ DLR وAirbus |
+| JRC Global Surface Water | مجاني دون قيود | «Source: EC JRC» |
+| الغطاء الأرضي 10 م (Impact Observatory) | CC BY 4.0 | ذكر المصدر |
+| NASA POWER | CC BY 4.0 | ذكر المصدر |
+| SoilGrids وWoSIS (ISRIC) | CC BY 4.0 | ذكر المصدر (واجهة SoilGrids البرمجية متوقفة مؤقتًا من ISRIC) |
+| OpenStreetMap وOverpass | ODbL | «© OpenStreetMap contributors»؛ استخدام معتدل |
+| Overture Maps | ODbL / CDLA | ذكر المصدر |
+| USGS زلازل، والصور المرفوعة عنها السرية | ملكية عامة | ذكر المصدر |
+| Esri World Imagery وWayback | تجاريًا يلزم مفتاح ArcGIS Location Platform (مجاني حتى 2 مليون بلاطة) | ضع المفتاح في `IA.cfg.esriKey` |
+
+**أوقفنا** فحص جودة الهواء (الكود محفوظ في `more.js`)، لأن مصدره المجاني لا يسمح بالاستخدام التجاري. **واستبدلنا** خدمة الارتفاعات والمناخ السابقة بـ Copernicus DEM وNASA POWER.

@@ -61,7 +61,7 @@
     order.forEach(function (k) { if (dir[k] >= 0) acc[dir[k]] += acc[k]; });
     return acc;
   }
-  C._flowAcc = flowAcc;
+  C._flowAcc = flowAcc; C._dem = dem;
   C.drainage = function (ctx) {
     var half = 6000, b = G.boxAround(ctx.c, half);
     return dem(b, 400).then(function (L) {

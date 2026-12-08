@@ -16,6 +16,7 @@ export default {
     try {
       if (url.pathname === '/api/wtd') out = await waterTable(lat, lon);
       else if (url.pathname === '/api/flood') out = await riverFlood(lat, lon);
+      else if (url.pathname === '/api/power') out = await nasaPower(lat, lon);
       else return json({ ok: false, error: 'unknown endpoint' }, 404);
     } catch (e) { return json({ ok: false, error: String(e && e.message || e) }, 502); }
     const res = json(out, 200, out.ok ? 30 * DAY : 3600);
@@ -87,4 +88,26 @@ async function overtureRange(url, ctx) {
   const res = new Response(body, { status: 200, headers: { 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=' + 30 * DAY, 'access-control-allow-origin': '*' } });
   ctx.waitUntil(cache.put(key, res.clone()));
   return res;
+}
+
+/* NASA POWER daily point data (CC BY 4.0, no restrictions on use) — the last five full years.
+   → { ok, years, dates: [YYYYMMDD…], p: { NAME: [v|null…] }, units: { NAME: unit } } ; shortwave is returned in kWh/m²/day. */
+async function nasaPower(lat, lon) {
+  const Y = new Date().getUTCFullYear(), y0 = Y - 5, y1 = Y - 1;
+  const P = ['T2M_MAX', 'T2M_MIN', 'PRECTOTCORR', 'ALLSKY_SFC_SW_DWN', 'WS10M', 'WD10M', 'GWETTOP', 'GWETROOT', 'TS'];
+  const u = 'https://power.larc.nasa.gov/api/temporal/daily/point?parameters=' + P.join(',') + '&community=RE&longitude=' + lon.toFixed(4) + '&latitude=' + lat.toFixed(4) + '&start=' + y0 + '0101&end=' + y1 + '1231&format=JSON';
+  const r = await fetch(u, { cf: { cacheTtl: 30 * DAY } });
+  if (!r.ok) return { ok: false, error: 'POWER ' + r.status };
+  const j = await r.json(), par = (j.properties && j.properties.parameter) || {}, meta = j.parameters || {};
+  const first = par[P[0]] || par[Object.keys(par)[0]] || {}, dates = Object.keys(first).sort();
+  if (!dates.length) return { ok: false, error: 'no data' };
+  const fill = (j.header && j.header.fill_value) != null ? j.header.fill_value : -999, out = {}, units = {};
+  for (const k of P) {
+    const src = par[k]; if (!src) continue;
+    let unit = (meta[k] && meta[k].units) || '', f = 1;
+    if (k === 'ALLSKY_SFC_SW_DWN' && /MJ/i.test(unit)) { f = 1 / 3.6; unit = 'kWh/m2/day'; }
+    out[k] = dates.map(d => { const v = src[d]; return v == null || v === fill || v <= -990 ? null : +(v * f).toFixed(3); });
+    units[k] = unit;
+  }
+  return { ok: true, years: y0 + '–' + y1, dates, p: out, units, src: 'NASA POWER' };
 }
