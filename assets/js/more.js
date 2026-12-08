@@ -290,6 +290,7 @@
     quarry: ['مقلع / كسارة', 'Quarry / crusher', 'غبار وتفجيرات ونقل ثقيل', 'Dust, blasting and heavy traffic', 500, 1500, 1, '#8C7A5B'],
     fuel: ['محطة وقود', 'Fuel station', 'خطر حريق وأبخرة', 'Fire risk and fumes', 50, 150, 0, '#6A7570'],
     airport: ['مطار', 'Airport', 'ضوضاء الطائرات وقيود ارتفاع البناء', 'Aircraft noise and building-height limits', 2000, 5000, 0, '#3E4B45'],
+    airstrip: ['مهبط طائرات صغير', 'Small airstrip / helipad', 'ضوضاء متقطعة وقيود ارتفاع قربه', 'Intermittent noise and height limits near it', 300, 1000, 0, '#3E4B45'],
     military: ['منطقة عسكرية', 'Military area', 'قيود دخول وبناء', 'Access and building restrictions', 300, 1000, 0, '#3E4B45'],
     rail: ['سكة حديد', 'Railway', 'ضوضاء واهتزاز', 'Noise and vibration', 50, 200, 0, '#3E4B45'],
     cemetery: ['مقبرة', 'Cemetery', 'قد تؤثر في رغبة المشترين وقيمة الأرض', 'May affect buyer appeal and land value', 0, 200, 0, '#6A7570'],
@@ -305,7 +306,7 @@
     if (tg.man_made === 'wastewater_plant') return 'sewage';
     if (tg.landuse === 'quarry') return 'quarry';
     if (tg.amenity === 'fuel') return 'fuel';
-    if (tg.aeroway === 'aerodrome') return 'airport';
+    if (tg.aeroway === 'aerodrome') return tg.iata || /international|public|regional/.test(tg['aerodrome:type'] || tg.aerodrome || '') ? 'airport' : 'airstrip';
     if (tg.landuse === 'military' || tg.military) return 'military';
     if (tg.railway === 'rail') return 'rail';
     if (tg.landuse === 'cemetery' || tg.amenity === 'grave_yard') return 'cemetery';
@@ -331,7 +332,7 @@
     var R = Math.round(Math.min(Math.max(ctx.radiusKm, 2), 5) * 1000), la = ctx.c[0].toFixed(6), lo = ctx.c[1].toFixed(6), A = '(around:' + R + ',' + la + ',' + lo + ')', A2 = '(around:1500,' + la + ',' + lo + ')';
     var q = '[out:json][timeout:90];(' +
       'nwr' + A + '[landuse~"^(industrial|landfill|quarry|military|cemetery)$"];nwr' + A + '[man_made~"^(works|wastewater_plant|petroleum_well|chimney|flare)$"];nwr' + A + '[industrial~"^(refinery|oil|petroleum|gas)$"];' +
-      'nwr' + A + '[power~"^(plant|substation)$"];nwr' + A + '[amenity~"^(fuel|waste_transfer_station|grave_yard)$"];nwr' + A + '[aeroway=aerodrome];nwr' + A + '[military];nwr' + A + '[historic~"^(archaeological_site|ruins|tell|monument|castle|city_gate)$"];' +
+      'nwr' + A + '[power~"^(plant|substation)$"];nwr' + A + '[amenity~"^(fuel|waste_transfer_station|grave_yard)$"];nwr' + A + '[aeroway=aerodrome];nwr' + A + '[military];nwr' + A + '[historic~"^(archaeological_site|ruins|tell|castle|city_gate)$"];' +
       'way' + A2 + '[power=line];way' + A2 + '[man_made=pipeline];way' + A2 + '[railway=rail];);out tags geom 400;';
     return Promise.all([C._overpass(q), C.climate(ctx.c).catch(function () { return null; })]).then(function (res) {
       var J = res[0], K = res[1], items = [];
