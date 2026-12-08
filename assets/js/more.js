@@ -178,12 +178,14 @@
     var c = [(b.s + b.n) / 2, (b.w + b.e) / 2];
     var cover = function (it) { var g = it.geometry; if (!g || g.type !== 'Polygon') return true; return G.inPoly(c[0], c[1], g.coordinates[0].map(function (p) { return [p[1], p[0]]; })); };
     var pref = function (it) { var p = it.properties.platform || ''; return y < 2012 ? (p === 'landsat-5' || p === 'landsat-4' ? 0 : 1) : (p === 'landsat-7' ? 1 : 0); };
-    var good = function (items, maxc) { return items.filter(function (it) { var cc = it.properties['eo:cloud_cover']; return cover(it) && (cc == null || cc <= maxc); }).sort(function (a, z) { return pref(a) - pref(z) || (a.properties['eo:cloud_cover'] || 0) - (z.properties['eo:cloud_cover'] || 0); })[0]; };
+    var good = function (items, maxc) { return items.filter(function (it) { var cc = it.properties['eo:cloud_cover']; return cover(it) && (cc == null || cc <= maxc); }).sort(function (a, z) { return pref(a) - pref(z) || (a.properties['eo:cloud_cover'] || 0) - (z.properties['eo:cloud_cover'] || 0); }).slice(0, 3); };
+    /* up to three clear images per year: the per-pixel median drops a dust-storm or hazy day */
     return G.search('landsat-c2-l2', b, [y + '-02-15T00:00:00Z', y + '-05-31T23:59:59Z'], 100).then(function (items) {
-      var it = good(items, 20); if (it) return it;
-      return G.search('landsat-c2-l2', b, [y + '-01-01T00:00:00Z', y + '-12-31T23:59:59Z'], 200).then(function (all) { return good(all, 10) || null; });
+      var it = good(items, 20); if (it.length) return it;
+      return G.search('landsat-c2-l2', b, [y + '-01-01T00:00:00Z', y + '-12-31T23:59:59Z'], 200).then(function (all) { return good(all, 10); });
     });
   }
+  function med(a) { a.sort(function (x, z) { return x - z; }); var n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; }
   function lineSvg(rows, keys, cols, labs) {
     var W = 300, H = 120, P = 26, xs = rows.map(function (r) { return r.y; }), x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), mx = 0;
     rows.forEach(function (r) { keys.forEach(function (k) { if (r[k] != null) mx = Math.max(mx, r[k]); }); }); mx = Math.max(10, Math.ceil(mx / 10) * 10);
@@ -200,17 +202,24 @@
     var b = G.boxAround(ctx.c, 1200), rad = Math.max(30, Math.sqrt(ctx.area) / 2 + 15);
     var q = '&expression=' + encodeURIComponent(NDVI + ';' + MNDWI + ';nir08*0+1') + '&asset_as_band=true&nodata=0&rescale=-1,1&resampling=nearest';
     var one = function (y) {
-      return pickLandsat(b, y).then(function (it) {
-        if (!it) return null;
-        return G.pixels(G.bboxUrl(b, 'landsat-c2-l2', it.id, q, 128)).then(function (im) {
-          var L = { w: im.width, h: im.height, b: b }, n = 0, gr = 0, wa = 0, np = 0, nv = 0, wp = 0;
-          for (var i = 0; i < L.w * L.h; i++) {
-            if (im.data[4 * i + 3] < 128) continue; var nd = im.data[4 * i] / 255 * 2 - 1, mw = im.data[4 * i + 1] / 255 * 2 - 1, ll = G.pxLatLon(L, i), d = G.dist(ll, ctx.c);
+      return pickLandsat(b, y).then(function (its) {
+        if (!its || !its.length) return null;
+        return Promise.all(its.map(function (it) { return G.pixels(G.bboxUrl(b, 'landsat-c2-l2', it.id, q, 128)).catch(function () { return null; }); })).then(function (ims) {
+          var ok = [], used = [];
+          ims.forEach(function (im, k) { if (im && (!ok.length || (im.width === ok[0].width && im.height === ok[0].height))) { ok.push(im); used.push(its[k]); } });
+          if (!ok.length) return null;
+          var W = ok[0].width, H = ok[0].height, L = { w: W, h: H, b: b }, n = 0, gr = 0, wa = 0, np = 0, nv = 0, wp = 0;
+          for (var i = 0; i < W * H; i++) {
+            var nds = [], mws = [];
+            ok.forEach(function (im) { if (im.data[4 * i + 3] >= 128) { nds.push(im.data[4 * i] / 255 * 2 - 1); mws.push(im.data[4 * i + 1] / 255 * 2 - 1); } });
+            if (!nds.length) continue;
+            var nd = med(nds), mw = med(mws), ll = G.pxLatLon(L, i), d = G.dist(ll, ctx.c);
             if (d <= 1000) { n++; if (nd >= 0.3) gr++; if (mw > 0) wa++; }
             if (G.inPoly(ll[0], ll[1], ctx.ring) || d <= rad) { np++; nv += nd; if (mw > 0) wp++; }
           }
           if (!n) return null;
-          return { y: y, date: String(it.properties.datetime).slice(0, 10), sat: String(it.properties.platform || '').replace('landsat-', 'Landsat '), green: gr / n * 100, water: wa / n * 100, ndvi: np ? nv / np : null, wetPlot: np ? wp / np * 100 : 0, id: it.id };
+          var it = used[0];
+          return { y: y, date: used.map(function (u) { return String(u.properties.datetime).slice(5, 10); }).join(' / '), sat: String(it.properties.platform || '').replace('landsat-', 'Landsat '), n: used.length, green: gr / n * 100, water: wa / n * 100, ndvi: np ? nv / np : null, wetPlot: np ? wp / np * 100 : 0, id: it.id };
         });
       }).catch(function () { return null; });
     };
@@ -223,7 +232,7 @@
       var rows = R.map(function (r) { return [r.y + ' · ' + r.sat + ' · ' + r.date, t('نبات ', 'green ') + F(r.green, 0) + ' % · ' + t('ماء ', 'water ') + F(r.water, 1) + ' % · NDVI ' + (r.ndvi == null ? '—' : F(r.ndvi, 2)), r.wetPlot >= 30 ? 'warn' : null]; });
       var bb = G.boxAround(ctx.c, Math.min(Math.max(ctx.radiusKm, 1), 3) * 1000);
       return { id: 'green', level: level, score: null, conf: 'global', summary: summary, rows: rows, src: 'Landsat 5/7/8/9 Collection 2 surface reflectance (USGS) · NDVI, MNDWI',
-        note: t('صورة ربيعية لكل سنة (شباط–أيار) حين يكون النبات في أوجه. النبات = NDVI ≥ 0.3، والماء = MNDWI > 0. دقة لاندسات 30 م. صورة يوم عاصفة ترابية قد تُظهر النبات والماء صفرًا في سنتها.', 'One spring image per year (February–May), when vegetation peaks. Vegetation = NDVI ≥ 0.3, water = MNDWI > 0. Landsat resolution is 30 m. An image taken on a dust-storm day can show zero vegetation and water for its year.'),
+        note: t('حتى ثلاث صور ربيعية صافية لكل سنة (شباط–أيار) حين يكون النبات في أوجه، وتُؤخذ القيمة الوسطى لكل بكسل فيُستبعد أثر يوم غبار أو ضباب. النبات = NDVI ≥ 0.3، والماء = MNDWI > 0. دقة لاندسات 30 م.', 'Up to three clear spring images per year (February–May), when vegetation peaks; the per-pixel median removes a dusty or hazy day. Vegetation = NDVI ≥ 0.3, water = MNDWI > 0. Landsat resolution is 30 m.'),
         data: { svg: lineSvg(R, ['green', 'water'], ['#1F8A64', '#2C6E9B'], [t('نبات %', 'green %'), t('ماء %', 'water %')]), years: R,
           overlay: { kind: 'image', url: G.bboxUrl(bb, 'landsat-c2-l2', z.id, '&expression=' + encodeURIComponent(NDVI) + '&asset_as_band=true&nodata=0&rescale=-0.1,0.7&colormap_name=rdylgn', 700), b: bb, name: ['النبات ' + z.y, 'Vegetation ' + z.y], opacity: 0.8 } } };
     });

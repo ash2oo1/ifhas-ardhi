@@ -93,11 +93,24 @@
   C.CAT = CAT;
   C.catName = function (k) { return CAT[k] ? t(CAT[k][0], CAT[k][1]) : k; };
   var OVP = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
-  function overpass(q, k) {
+  /* one request at a time (the public servers allow very few per address), the same query answered once per session,
+     and answers kept in this browser for 7 days */
+  var OVQ = Promise.resolve(), OVM = {};
+  function ovKey(q) { var h = 0; for (var i = 0; i < q.length; i++) h = (h * 31 + q.charCodeAt(i)) | 0; return 'ia_ovp_' + h; }
+  function overpassRaw(q, k) {
     k = k || 0;
     return fetch(OVP[k], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .catch(function (e) { if (k + 1 < OVP.length) return new Promise(function (res) { setTimeout(res, k === OVP.length - 2 ? 4000 : 300); }).then(function () { return overpass(q, k + 1); }); throw new Error(t('خدمة الخرائط مشغولة الآن؛ أعد المحاولة بعد دقيقة.', 'The map service is busy; try again in a minute.')); });
+      .catch(function (e) { if (k + 1 < OVP.length) return new Promise(function (res) { setTimeout(res, k === OVP.length - 2 ? 4000 : 800); }).then(function () { return overpassRaw(q, k + 1); }); throw new Error(t('خدمة الخرائط مشغولة الآن؛ أعد المحاولة بعد دقيقة.', 'The map service is busy; try again in a minute.')); });
+  }
+  function overpass(q) {
+    var key = ovKey(q); if (OVM[key]) return OVM[key];
+    try { var c = JSON.parse(localStorage.getItem(key) || 'null'); if (c && Date.now() - c.t < 7 * 864e5) return (OVM[key] = Promise.resolve(c.j)); } catch (e) {}
+    var p = OVQ.then(function () { return overpassRaw(q); });
+    OVQ = p.catch(function () {});
+    OVM[key] = p.then(function (j) { try { var s = JSON.stringify({ t: Date.now(), j: j }); if (s.length < 1500000) localStorage.setItem(key, s); } catch (e) { try { Object.keys(localStorage).forEach(function (k2) { if (k2.indexOf('ia_ovp_') === 0) localStorage.removeItem(k2); }); } catch (e2) {} } return j; });
+    OVM[key].catch(function () { delete OVM[key]; });
+    return OVM[key];
   }
   C._overpass = overpass;
   C.services = function (ctx) {
@@ -226,7 +239,7 @@
   /* SoilGrids masks built-up land and water; when the plot cell has no value, use the nearest predicted cell around it */
   function gridsNear(c) {
     var ok = function (R) { return R.clay && R.clay.some(function (v) { return !isNaN(v); }); };
-    var tries = [[0, 0], [0, 1500], [90, 1500], [180, 1500], [270, 1500], [45, 4000], [225, 4000]];
+    var tries = [[0, 0], [0, 1500], [90, 1500], [180, 1500], [270, 1500]]; /* at most 5 calls: ISRIC fair use is 5 a minute */
     return tries.reduce(function (p, tr) {
       return p.then(function (got) { if (got) return got; var pt = tr[1] ? G.offset(c, tr[0], tr[1]) : c;
         return grids(pt).then(function (R) { if (ok(R)) { R._d = tr[1]; return R; } return null; }); });

@@ -31,6 +31,7 @@
 
   /* ================================================================ map */
   var map, base = {}, baseKey = 'sat', poly, vtx = [], circle, svcLayer, wbLayer;
+  var LBL = null, lblOn = true;
   function initMap() {
     map = L.map('map', { zoomControl: true, attributionControl: true }).setView([33.31, 44.37], 11); map.attributionControl.setPrefix(false);
     var A = 'Esri, Vantor, Earthstar Geographics', K = IA.cfg.esriKey, tk = K ? '?token=' + encodeURIComponent(K) : '', ST = 'https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/';
@@ -39,7 +40,7 @@
       K ? L.tileLayer(ST + 'imagery/labels/static/tile/{z}/{y}/{x}' + tk, { tileSize: 512, zoomOffset: -1, maxZoom: 20 }) : L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 })]);
     base.street = K ? L.tileLayer(ST + 'streets/static/tile/{z}/{y}/{x}' + tk, { tileSize: 512, zoomOffset: -1, maxZoom: 20, attribution: 'Esri' }) : L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri' });
     map.attributionControl.addAttribution('© OpenStreetMap contributors (ODbL) · Copernicus · USGS · NASA');
-    base.sat.addTo(map);
+    base.sat.addTo(map); LBL = base.sat.getLayers()[1];
     svcLayer = L.layerGroup().addTo(map);
     map.on('click', onMapClick);
   }
@@ -151,7 +152,7 @@
     var it = r.data.items;
     var h = '<div class="row-btns"><button class="btn sm" id="svcShow">' + t('اعرض المنشآت على الخريطة', 'Show places on the map') + '</button>' + (staff() ? '<button class="btn sm" id="svcAdd">' + t('أضف منشأة رصدتها من الصورة', 'Add a place seen on the image') + '</button>' : '') + '</div>';
     if (!it.length) return h + '<p class="mute small">' + t('لا توجد منشآت مسجلة ضمن النطاق. افحص الصورة يدويًا وأضف ما تراه.', 'No places on record in the radius. Inspect the image and add what you see.') + '</p>';
-    return h + '<div class="svc">' + it.slice(0, 150).map(function (x, i) { var c = C.CAT[x.cat] || ['', '', '#888']; return '<div class="svc-i"><span class="dot" style="background:' + c[2] + '"></span><span>' + esc(C.catName(x.cat)) + (x.name ? ' · ' + esc(x.name) : '') + '<br><span class="mute">' + C.m(x.d) + '</span></span><select data-si="' + i + '"' + (staff() ? '' : ' disabled') + '>' + Object.keys(VS).map(function (k) { return '<option value="' + k + '"' + (x.status === k ? ' selected' : '') + '>' + t(VS[k][0], VS[k][1]) + '</option>'; }).join('') + '</select></div>'; }).join('') + '</div>';
+    return h + '<div class="svc">' + it.slice(0, 150).map(function (x, i) { var c = C.CAT[x.cat] || ['', '', '#888']; return '<div class="svc-i"><span class="dot" style="background:' + c[2] + '"></span><span>' + esc(C.catName(x.cat)) + (x.name ? ' · ' + esc(x.name) : '') + (x.src === 'ov' ? ' <span class="pill idle" style="font-size:11px">Overture</span>' : '') + '<br><span class="mute">' + C.m(x.d) + '</span></span><select data-si="' + i + '"' + (staff() ? '' : ' disabled') + '>' + Object.keys(VS).map(function (k) { return '<option value="' + k + '"' + (x.status === k ? ' selected' : '') + '>' + t(VS[k][0], VS[k][1]) + '</option>'; }).join('') + '</select></div>'; }).join('') + '</div>';
   }
   function bindResults() {
     $$('#results [data-run]').forEach(function (b) { b.addEventListener('click', function () { runChecks([b.dataset.run]); }); });
@@ -253,7 +254,7 @@
   /* ---------------------------------------------------------------- hazard map layers */
   var OV = {}, ovOn = {};
   function ovDefs() {
-    var d = [['glofas', t('فيضان نهري كل 100 سنة', '100-year river flood')]];
+    var d = [['labels', t('أسماء الأماكن والحدود الإدارية', 'Place names and administrative borders')], ['glofas', t('فيضان نهري كل 100 سنة', '100-year river flood')]];
     Object.keys(S.results).forEach(function (k) { var r = S.results[k]; if (r && r.data && r.data.overlay) d.push(['res:' + k, t(r.data.overlay.name[0], r.data.overlay.name[1])]); if (r && r.data && r.data.overlay2) d.push(['res2:' + k, t(r.data.overlay2.name[0], r.data.overlay2.name[1])]); });
     return d;
   }
@@ -267,6 +268,7 @@
     return null;
   }
   function setOverlay(key, on) {
+    if (key === 'labels') { lblOn = on; if (LBL) { if (on) base.sat.addLayer(LBL); else base.sat.removeLayer(LBL); } renderLayers(); return; }
     if (OV[key]) { map.removeLayer(OV[key]); delete OV[key]; }
     ovOn[key] = on;
     if (on) { var l = makeOv(key); if (l) { OV[key] = l.addTo(map); if (poly) poly.bringToFront(); if (key === 'res:quake') map.setView(G.centroid(S.ring), 7); else if ((key.indexOf('res:') === 0 || key.indexOf('res2:') === 0) && S.ring.length >= 3) map.fitBounds(L.latLngBounds(S.ring).pad(8)); } }
@@ -274,7 +276,7 @@
   }
   function renderLayers() {
     var box = $('#layersBox'); if (!box) return;
-    box.innerHTML = '<b style="font-size:14px">' + t('طبقات المخاطر', 'Hazard layers') + '</b>' + ovDefs().map(function (d) { return '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" data-lk="' + d[0] + '"' + (ovOn[d[0]] ? ' checked' : '') + '> ' + esc(d[1]) + '</label>'; }).join('') + '<span class="small mute">' + t('شغّل الفحوصات لتظهر طبقاتها هنا.', 'Run the checks to add their layers here.') + '</span>';
+    box.innerHTML = '<b style="font-size:14px">' + t('طبقات الخريطة', 'Map layers') + '</b>' + ovDefs().map(function (d) { return '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" data-lk="' + d[0] + '"' + ((d[0] === 'labels' ? lblOn : ovOn[d[0]]) ? ' checked' : '') + '> ' + esc(d[1]) + '</label>'; }).join('') + '<span class="small mute">' + t('شغّل الفحوصات لتظهر طبقاتها هنا.', 'Run the checks to add their layers here.') + '</span>';
     $$('[data-lk]', box).forEach(function (c) { c.onchange = function () { setOverlay(c.dataset.lk, c.checked); }; });
   }
   $('#bLayers').addEventListener('click', function () { var b = $('#layersBox'); b.hidden = !b.hidden; renderLayers(); });
