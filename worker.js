@@ -70,7 +70,7 @@ async function overtureLatest(ctx) {
   const key = new Request('https://cache.ifhas/ovl'), cache = caches.default, hit = await cache.match(key);
   if (hit) return hit;
   let rel = null;
-  try { const r = await fetch('https://stac.overturemaps.org/catalog.json'); if (r.ok) { const j = await r.json(); rel = j.latest || ((j.links || []).find(l => l.latest) || {}).href; if (rel) rel = String(rel).replace(/^\.?\/?/, '').replace(/\/catalog\.json$/, ''); } } catch (e) {}
+  try { const r = await fetch('https://stac.overturemaps.org/catalog.json', { headers: { 'User-Agent': 'IfhasArdhi/1.0 (+https://ifhas-ardhi.shandal-geosystem.workers.dev)', Accept: 'application/json' } }); if (r.ok) { const j = await r.json(); rel = j.latest || ((j.links || []).find(l => l.latest) || {}).href; if (rel) rel = String(rel).replace(/^\.?\/?/, '').replace(/\/catalog\.json$/, ''); } } catch (e) {}
   if (!rel || !/^\d{4}-\d{2}-\d{2}\.\d+$/.test(rel)) return json({ ok: false, error: 'no release' }, 502);
   const res = json({ ok: true, rel, url: OV_HOST + rel + '/places.pmtiles' }, 200, DAY);
   ctx.waitUntil(cache.put(key, res.clone()));

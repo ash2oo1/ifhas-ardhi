@@ -369,21 +369,33 @@
   var OVA = null;
   function overture() {
     if (OVA) return OVA;
-    OVA = IA.getJSON('api/ovl', { timeout: 15000 }).then(function (j) {
-      if (!j || !j.ok) throw new Error('no release');
+    OVA = IA.getJSON('api/ovl', { timeout: 15000 }).catch(function () { return null; }).then(function (j) {
+      if (j && j.ok) return j;
+      return IA.getJSON('https://stac.overturemaps.org/catalog.json', { timeout: 15000 }).then(function (c) { if (!c || !/^\d{4}-\d{2}-\d{2}\.\d+$/.test(c.latest || '')) throw new Error('no release'); return { ok: true, rel: c.latest }; });
+    }).then(function (j) {
       var A = PMT.open(function (o, n) { return fetch('api/ovt?rel=' + encodeURIComponent(j.rel) + '&o=' + o + '&n=' + n).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (b) { return new Uint8Array(b); }); });
       A.rel = j.rel; return A.ready;
     });
     OVA.catch(function () { OVA = null; });
     return OVA;
   }
-  var OCAT = [[/hospital/, 'hospital'], [/kindergarten|preschool|nursery|day_care/, 'kindergarten'], [/college|university/, 'university'], [/school/, 'school'], [/pharmac|drugstore/, 'pharmacy'], [/clinic|medical_cent|health_cent|urgent_care/, 'clinic'], [/doctor|dentist|physician|medical/, 'doctors'],
-    [/mosque|church|place_of_worship|religious|temple|shrine|synagogue/, 'place_of_worship'], [/supermarket|grocery|hypermarket/, 'supermarket'], [/shopping_cent|mall/, 'mall'], [/market/, 'marketplace'], [/gas_station|fuel|petrol/, 'fuel'], [/police/, 'police'], [/fire_station|fire_department/, 'fire_station'], [/^bank|_bank|bank$/, 'bank']];
+  /* Overture taxonomy (taxonomy.primary / basic_category) → our service categories; checked on the live data, Dec 2026 */
+  var OSET = {
+    university: ['college_university', 'university', 'college'], kindergarten: ['preschool', 'kindergarten', 'child_care_and_day_care', 'day_care_preschool'],
+    school: ['school', 'elementary_school', 'middle_school', 'high_school', 'public_school', 'private_school', 'secondary_school', 'religious_school'],
+    pharmacy: ['pharmacy', 'pharmacy_and_drug_store'], clinic: ['primary_care_or_general_clinic', 'family_practice', 'medical_center', 'urgent_care_clinic', 'walk_in_clinic', 'community_health_center'],
+    doctors: ['doctors_office', 'dental_clinic', 'specialized_health_care', 'pediatric_clinic', 'vision_or_eye_care_clinic', 'dentist'],
+    supermarket: ['supermarket', 'grocery_store', 'hypermarket'], mall: ['shopping_mall', 'shopping_center'], marketplace: ['market', 'farmers_market', 'public_market'],
+    fuel: ['gas_station', 'fuel_station'], police: ['police_station', 'police_department'], fire_station: ['fire_station', 'fire_department'], bank: ['bank_or_credit_union', 'bank']
+  };
   function ovCat(p) {
-    var raw = p['categories.primary'] || p.basic_category || p.category || p['@category'] || '';
-    if (!raw && p.categories) { try { var cj = typeof p.categories === 'string' ? JSON.parse(p.categories) : p.categories; raw = cj.primary || ''; } catch (e) { raw = String(p.categories); } }
-    raw = String(raw).toLowerCase(); if (!raw) return null;
-    for (var i = 0; i < OCAT.length; i++) if (OCAT[i][0].test(raw)) return OCAT[i][1];
+    var pr = '', b = String(p.basic_category || '').toLowerCase();
+    try { pr = String((JSON.parse(p.taxonomy || '{}') || {}).primary || '').toLowerCase(); } catch (e) { pr = ''; }
+    if (!pr && p.categories) { try { pr = String((JSON.parse(p.categories) || {}).primary || '').toLowerCase(); } catch (e) {} }
+    if (/hospital/.test(pr) && !/animal|veterin|pet/.test(pr)) return 'hospital';
+    if (/^(mosque|church|shrine|temple|synagogue|cathedral|place_of_worship)$/.test(pr)) return 'place_of_worship';
+    for (var k in OSET) if (OSET[k].indexOf(pr) >= 0) return k;
+    for (var k2 in OSET) if (OSET[k2].indexOf(b) >= 0 && k2 !== 'supermarket') return k2;
     return null;
   }
   function ovName(p) {
@@ -393,8 +405,8 @@
   }
   C.overturePlaces = function (ctx) {
     return overture().then(function (A) {
-      var R = ctx.radiusKm * 1000, b = G.boxAround(ctx.c, R), z = Math.min(A.h.maxZ, 15), tl, br, nt;
-      for (; z >= A.h.minZ; z--) { tl = PMT.tileXY(b.n, b.w, z); br = PMT.tileXY(b.s, b.e, z); nt = (br[0] - tl[0] + 1) * (br[1] - tl[1] + 1); if (nt <= 49) break; }
+      var R = Math.min(ctx.radiusKm, 2) * 1000, b = G.boxAround(ctx.c, R), z = Math.min(A.h.maxZ, 15), tl, br, nt;
+      for (; z >= A.h.minZ; z--) { tl = PMT.tileXY(b.n, b.w, z); br = PMT.tileXY(b.s, b.e, z); nt = (br[0] - tl[0] + 1) * (br[1] - tl[1] + 1); if (nt <= 16) break; }
       var jobs = []; for (var x = tl[0]; x <= br[0]; x++) for (var y = tl[1]; y <= br[1]; y++) jobs.push([z, x, y]);
       var out = [], run = function () { var j = jobs.shift(); if (!j) return Promise.resolve(); return A.tile(j[0], j[1], j[2]).then(function (buf) { if (buf) PMT.decode(buf, j[0], j[1], j[2]).forEach(function (f) { if (f.type !== 1) return; var p = f.props, conf = p.confidence; if (conf != null && conf < 0.5) return; var cat = ovCat(p); if (!cat) return; var d = G.dist(ctx.c, [f.lat, f.lon]); if (d > R) return; out.push({ id: 'ov-' + (p.id || f.id || out.length), cat: cat, name: ovName(p), lat: f.lat, lon: f.lon, d: d, status: 'mapped', src: 'ov' }); }); }).catch(function () {}).then(run); };
       return Promise.all([run(), run(), run(), run()]).then(function () { return { items: out, rel: A.rel }; });

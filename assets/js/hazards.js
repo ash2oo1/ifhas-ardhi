@@ -23,16 +23,39 @@
   function own(path) { return IA.getJSON(path, { timeout: 30000 }); }
 
   /* ------------------------------------------------------------ river flood depth (GloFAS, 100-year return period) added to the flood check */
+  /* The GloFAS WMS layer is not queryable, so the map image itself is read: each legend colour is a depth class
+     (checked against GetLegendGraphic, Dec 2026). */
+  var GF = [[184, 219, 255, 'أقل من 1 م', 'under 1 m', 0.5], [154, 204, 255, '1–3 م', '1–3 m', 2], [103, 153, 255, '3–10 م', '3–10 m', 6], [51, 102, 255, 'أكثر من 10 م', 'over 10 m', 12], [51, 56, 255, 'مسطح مائي دائم', 'permanent water body', 99]];
+  function merc(lat, lon) { return [lon * 20037508.34 / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) * 6378137]; }
+  function glofas(ctx) {
+    var b = G.bbox(ctx.ring, 150), p0 = merc(b.s, b.w), p1 = merc(b.n, b.e), N = 64;
+    var u = 'https://ows.globalfloods.eu/glofas-ows/ows.py?service=WMS&version=1.3.0&request=GetMap&layers=FloodHazard100y&styles=&crs=EPSG:3857&bbox=' + [p0[0], p0[1], p1[0], p1[1]].join(',') + '&width=' + N + '&height=' + N + '&format=image/png&transparent=true';
+    return G.pixels(u).then(function (im) {
+      var L = { w: im.width, h: im.height, b: b }, rad = Math.max(30, Math.sqrt(ctx.area) / 2), n = 0, hit = [0, 0, 0, 0, 0];
+      for (var i = 0; i < L.w * L.h; i++) {
+        var ll = G.pxLatLon(L, i); if (!G.inPoly(ll[0], ll[1], ctx.ring) && G.dist(ll, ctx.c) > rad) continue; n++;
+        if (im.data[4 * i + 3] < 128) continue;
+        var best = -1, bd = 1e9; for (var k = 0; k < GF.length; k++) { var d = Math.abs(im.data[4 * i] - GF[k][0]) + Math.abs(im.data[4 * i + 1] - GF[k][1]) + Math.abs(im.data[4 * i + 2] - GF[k][2]); if (d < bd) { bd = d; best = k; } }
+        if (bd <= 30) hit[best]++;
+      }
+      var wet = hit.reduce(function (a, v) { return a + v; }, 0), top = -1; for (var c = 3; c >= 0; c--) if (hit[c]) { top = c; break; }
+      return { n: n, share: n ? wet / n * 100 : 0, top: top, perm: hit[4] };
+    });
+  }
   var floodBase = C.flood;
   C.flood = function (ctx) {
-    return Promise.all([floodBase(ctx), own('api/flood?lat=' + ctx.c[0].toFixed(5) + '&lon=' + ctx.c[1].toFixed(5)).catch(function () { return null; })]).then(function (res) {
+    return Promise.all([floodBase(ctx), glofas(ctx).catch(function () { return null; })]).then(function (res) {
       var r = res[0], f = res[1];
-      if (f && f.ok && f.depth != null) {
-        var d = +f.depth;
-        r.rows.push([t('عمق الغمر لفيضان نهري يتكرر مرة كل 100 سنة', 'Inundation depth of a 100-year river flood'), d > 0 ? F(d, 1) + t(' م', ' m') : t('خارج منطقة الغمر', 'outside the flooded area'), d > 0 ? (d >= 1 ? 'bad' : 'warn') : 'ok']);
-        if (d > 0) { r.score = Math.min(r.score, d >= 1 ? 20 : 45); r.level = d >= 1 ? 'bad' : 'warn'; r.summary += ' ' + t('وتقع القطعة ضمن منطقة غمر فيضان نهري يتكرر مرة كل 100 سنة بعمق نحو ' + F(d, 1) + ' م.', 'The plot also lies inside the 100-year river flood zone, about ' + F(d, 1) + ' m deep.'); }
-        r.src += ' · GloFAS flood hazard (JRC CEMS) 100-yr';
-      } else r.rows.push([t('خريطة فيضان الـ 100 سنة', '100-year flood map'), t('اعرضها من طبقات المخاطر على الخريطة', 'Show it from the hazard layers on the map')]);
+      if (f && f.n) {
+        if (f.top < 0 && !f.perm) r.rows.push([t('فيضان نهري يتكرر مرة كل 100 سنة', '100-year river flood'), t('القطعة خارج منطقة الغمر', 'The plot is outside the flooded area'), 'ok']);
+        else {
+          var cl = f.top >= 0 ? GF[f.top] : GF[4], deep = f.top >= 1;
+          r.rows.push([t('فيضان نهري يتكرر مرة كل 100 سنة', '100-year river flood'), t('يغمر ' + F(f.share, 0) + ' % من القطعة، والعمق ' + cl[3], 'covers ' + F(f.share, 0) + ' % of the plot, depth ' + cl[4]), deep ? 'bad' : 'warn']);
+          r.score = Math.min(r.score, deep ? 20 : 45); r.level = deep ? 'bad' : (r.level === 'bad' ? 'bad' : 'warn');
+          r.summary += ' ' + t('وتقع القطعة ضمن منطقة غمر فيضان نهري يتكرر مرة كل 100 سنة (العمق ' + cl[3] + ') بحسب نموذج GloFAS العالمي (دقة 90 م). هذا نموذج عالمي قد لا يمثل أثر السداد والسدود المحلية؛ قارنه بسجل الغرق الفعلي في الصف الأول.', 'The plot lies within the area of a 100-year river flood (depth ' + cl[4] + ') according to the global GloFAS model (90 m). It is a global model that may not reflect local levees and dams; compare it with the actual flood record in the first row.');
+        }
+        r.src += ' · GloFAS flood hazard 100-yr (Copernicus Emergency Management Service)';
+      } else r.rows.push([t('خريطة فيضان الـ 100 سنة', '100-year flood map'), t('اعرضها من طبقات الخريطة', 'Show it from the map layers')]);
       r.data.layers = ['glofas'];
       return r;
     });
@@ -163,7 +186,8 @@
   var waterBase = C.water;
   C.water = function (ctx) {
     return Promise.all([waterBase(ctx).catch(function (e) { return { id: 'water', level: 'info', score: null, conf: 'field', src: '', summary: e.message, rows: [], data: { wells: [] } }; }),
-      own('api/wtd?lat=' + ctx.c[0].toFixed(5) + '&lon=' + ctx.c[1].toFixed(5)).catch(function () { return null; })]).then(function (res) {
+      /* the global water-table model is off: its public server no longer answers and its licence is not published (Dec 2026) */
+      Promise.resolve(null)]).then(function (res) {
       var r = res[0], g = res[1];
       if (g && g.ok && g.wtd != null) {
         var d = +g.wtd;
