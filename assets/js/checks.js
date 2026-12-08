@@ -279,7 +279,7 @@
         rows.push([t('أقرب مقطع تربة مقاس', 'Nearest measured soil profile'), m(p0.d) + (p0.year ? ' · ' + p0.year : '')]);
         if (L0) {
           if (!isNaN(L0.ec)) { rows.push([t('ملوحة المقطع (EC)', 'Profile salinity (EC)'), F(L0.ec, 1) + ' dS/m · ' + L0.top + '–' + L0.bot + t(' سم', ' cm'), L0.ec >= 4 ? 'warn' : 'ok']); if (L0.ec >= 4) { score -= 15; warn.push(t('المقطع المقاس القريب مالح (EC من 4 dS/m فأكثر).', 'The nearby measured profile is saline (EC of 4 dS/m or more).')); } }
-          if (!isNaN(L0.caco3)) rows.push([t('الكلس (CaCO₃) في المقطع', 'Lime (CaCO₃) in the profile'), F(L0.caco3, 0) + ' %']);
+          if (!isNaN(L0.caco3)) rows.push([t('الكلس (CaCO₃) في المقطع', 'Lime (CaCO₃) in the profile'), F(L0.caco3 / 10, 0) + ' %']);
         }
       }
       if (K) {

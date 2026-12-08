@@ -51,7 +51,10 @@
         else {
           var cl = f.top >= 0 ? GF[f.top] : GF[4], deep = f.top >= 1;
           r.rows.push([t('فيضان نهري يتكرر مرة كل 100 سنة', '100-year river flood'), t('يغمر ' + F(f.share, 0) + ' % من القطعة، والعمق ' + cl[3], 'covers ' + F(f.share, 0) + ' % of the plot, depth ' + cl[4]), deep ? 'bad' : 'warn']);
-          r.score = Math.min(r.score, deep ? 20 : 45); r.level = deep ? 'bad' : (r.level === 'bad' ? 'bad' : 'warn');
+          /* the model ignores local levees; when satellites never saw water on the plot since 1984 it only warns */
+          var seen = r.level !== 'ok';
+          if (seen) { r.score = Math.min(r.score, deep ? 20 : 45); r.level = deep ? 'bad' : (r.level === 'bad' ? 'bad' : 'warn'); }
+          else { r.score = Math.min(r.score, 65); r.level = 'warn'; }
           r.summary += ' ' + t('وتقع القطعة ضمن منطقة غمر فيضان نهري يتكرر مرة كل 100 سنة (العمق ' + cl[3] + ') بحسب نموذج GloFAS العالمي (دقة 90 م). هذا نموذج عالمي قد لا يمثل أثر السداد والسدود المحلية؛ قارنه بسجل الغرق الفعلي في الصف الأول.', 'The plot lies within the area of a 100-year river flood (depth ' + cl[4] + ') according to the global GloFAS model (90 m). It is a global model that may not reflect local levees and dams; compare it with the actual flood record in the first row.');
         }
         r.src += ' · GloFAS flood hazard 100-yr (Copernicus Emergency Management Service)';
@@ -114,7 +117,7 @@
 
   /* ------------------------------------------------------------ historical earthquakes (USGS catalogue, magnitude 4 and above within 300 km) */
   C.quake = function (ctx) {
-    var u = 'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=' + ctx.c[0].toFixed(4) + '&longitude=' + ctx.c[1].toFixed(4) + '&maxradiuskm=300&minmagnitude=4&starttime=1900-01-01&orderby=magnitude&limit=400';
+    var u = 'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=' + ctx.c[0].toFixed(4) + '&longitude=' + ctx.c[1].toFixed(4) + '&maxradiuskm=300&minmagnitude=4&starttime=1900-01-01&orderby=magnitude&limit=5000';
     return IA.getJSON(u, { timeout: 40000 }).then(function (j) {
       var ev = (j.features || []).map(function (f) { var c = f.geometry.coordinates; return { mag: f.properties.mag, d: G.dist(ctx.c, [c[1], c[0]]), lat: c[1], lon: c[0], year: new Date(f.properties.time).getUTCFullYear(), place: f.properties.place, depth: c[2] }; });
       var in100 = ev.filter(function (e) { return e.d <= 100000; }), m5 = in100.filter(function (e) { return e.mag >= 5; }), top = ev[0], top100 = in100[0];
@@ -124,7 +127,7 @@
       else if (m5.length) { score = 65; level = 'warn'; summary = t('سُجّل ' + F(m5.length) + ' زلزال بقوة 5 فأكثر ضمن 100 كم من القطعة منذ 1900.', F(m5.length) + ' earthquake(s) of magnitude 5 or more were recorded within 100 km of the plot since 1900.'); }
       else summary = ev.length ? t('لم يُسجَّل زلزال بقوة 5 فأكثر ضمن 100 كم من القطعة منذ 1900.', 'No earthquake of magnitude 5 or more was recorded within 100 km of the plot since 1900.') : t('لا توجد زلازل مسجلة بقوة 4 فأكثر ضمن 300 كم منذ 1900.', 'No earthquakes of magnitude 4 or more are recorded within 300 km since 1900.');
       return { id: 'quake', level: level, score: score, summary: summary, conf: 'global', src: 'USGS ComCat · M ≥ 4 · 1900–' + new Date().getFullYear(),
-        rows: [[t('زلازل بقوة 4 فأكثر ضمن 300 كم', 'Earthquakes M ≥ 4 within 300 km'), F(ev.length)], [t('زلازل بقوة 4 فأكثر ضمن 100 كم', 'Earthquakes M ≥ 4 within 100 km'), F(in100.length)], [t('زلازل بقوة 5 فأكثر ضمن 100 كم', 'Earthquakes M ≥ 5 within 100 km'), F(m5.length), m5.length ? 'warn' : 'ok'],
+        rows: [[t('زلازل بقوة 4 فأكثر ضمن 300 كم', 'Earthquakes M ≥ 4 within 300 km'), F(ev.length) + (ev.length >= 5000 ? '+' : '')], [t('زلازل بقوة 4 فأكثر ضمن 100 كم', 'Earthquakes M ≥ 4 within 100 km'), F(in100.length)], [t('زلازل بقوة 5 فأكثر ضمن 100 كم', 'Earthquakes M ≥ 5 within 100 km'), F(m5.length), m5.length ? 'warn' : 'ok'],
                [t('أقوى زلزال ضمن 300 كم', 'Strongest within 300 km'), top ? 'M ' + F(top.mag, 1) + ' · ' + m(top.d) + ' · ' + top.year : '—'], [t('أقرب زلزال مسجل', 'Nearest recorded earthquake'), near ? 'M ' + F(near.mag, 1) + ' · ' + m(near.d) + ' · ' + near.year : '—']],
         note: t('السجل التاريخي دليل على نشاط المنطقة، أما معامل التصميم الزلزالي فيؤخذ من خريطة المناطق الزلزالية في كود البناء العراقي ويراجعه الفريق.', 'The historical record shows how active the area is; the seismic design factor itself comes from the seismic zone map of the Iraqi building code, reviewed by the team.'),
         data: { overlay: { kind: 'quakes', events: ev.slice(0, 200), name: ['الزلازل التاريخية', 'Historical earthquakes'] } } };

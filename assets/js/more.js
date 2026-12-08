@@ -223,7 +223,7 @@
       var rows = R.map(function (r) { return [r.y + ' · ' + r.sat + ' · ' + r.date, t('نبات ', 'green ') + F(r.green, 0) + ' % · ' + t('ماء ', 'water ') + F(r.water, 1) + ' % · NDVI ' + (r.ndvi == null ? '—' : F(r.ndvi, 2)), r.wetPlot >= 30 ? 'warn' : null]; });
       var bb = G.boxAround(ctx.c, Math.min(Math.max(ctx.radiusKm, 1), 3) * 1000);
       return { id: 'green', level: level, score: null, conf: 'global', summary: summary, rows: rows, src: 'Landsat 5/7/8/9 Collection 2 surface reflectance (USGS) · NDVI, MNDWI',
-        note: t('صورة ربيعية لكل سنة (شباط–أيار) حين يكون النبات في أوجه. النبات = NDVI ≥ 0.3، والماء = MNDWI > 0. دقة لاندسات 30 م.', 'One spring image per year (February–May), when vegetation peaks. Vegetation = NDVI ≥ 0.3, water = MNDWI > 0. Landsat resolution is 30 m.'),
+        note: t('صورة ربيعية لكل سنة (شباط–أيار) حين يكون النبات في أوجه. النبات = NDVI ≥ 0.3، والماء = MNDWI > 0. دقة لاندسات 30 م. صورة يوم عاصفة ترابية قد تُظهر النبات والماء صفرًا في سنتها.', 'One spring image per year (February–May), when vegetation peaks. Vegetation = NDVI ≥ 0.3, water = MNDWI > 0. Landsat resolution is 30 m. An image taken on a dust-storm day can show zero vegetation and water for its year.'),
         data: { svg: lineSvg(R, ['green', 'water'], ['#1F8A64', '#2C6E9B'], [t('نبات %', 'green %'), t('ماء %', 'water %')]), years: R,
           overlay: { kind: 'image', url: G.bboxUrl(bb, 'landsat-c2-l2', z.id, '&expression=' + encodeURIComponent(NDVI) + '&asset_as_band=true&nodata=0&rescale=-0.1,0.7&colormap_name=rdylgn', 700), b: bb, name: ['النبات ' + z.y, 'Vegetation ' + z.y], opacity: 0.8 } } };
     });
@@ -408,7 +408,7 @@
       var R = Math.min(ctx.radiusKm, 2) * 1000, b = G.boxAround(ctx.c, R), z = Math.min(A.h.maxZ, 15), tl, br, nt;
       for (; z >= A.h.minZ; z--) { tl = PMT.tileXY(b.n, b.w, z); br = PMT.tileXY(b.s, b.e, z); nt = (br[0] - tl[0] + 1) * (br[1] - tl[1] + 1); if (nt <= 16) break; }
       var jobs = []; for (var x = tl[0]; x <= br[0]; x++) for (var y = tl[1]; y <= br[1]; y++) jobs.push([z, x, y]);
-      var out = [], run = function () { var j = jobs.shift(); if (!j) return Promise.resolve(); return A.tile(j[0], j[1], j[2]).then(function (buf) { if (buf) PMT.decode(buf, j[0], j[1], j[2]).forEach(function (f) { if (f.type !== 1) return; var p = f.props, conf = p.confidence; if (conf != null && conf < 0.5) return; var cat = ovCat(p); if (!cat) return; var d = G.dist(ctx.c, [f.lat, f.lon]); if (d > R) return; out.push({ id: 'ov-' + (p.id || f.id || out.length), cat: cat, name: ovName(p), lat: f.lat, lon: f.lon, d: d, status: 'mapped', src: 'ov' }); }); }).catch(function () {}).then(run); };
+      var out = [], run = function () { var j = jobs.shift(); if (!j) return Promise.resolve(); return A.tile(j[0], j[1], j[2]).then(function (buf) { if (buf) PMT.decode(buf, j[0], j[1], j[2]).forEach(function (f) { if (f.type !== 1) return; var p = f.props, conf = p.confidence; if (conf != null && conf < 0.7) return; var cat = ovCat(p); if (!cat) return; var d = G.dist(ctx.c, [f.lat, f.lon]); if (d > R) return; out.push({ id: 'ov-' + (p.id || f.id || out.length), cat: cat, name: ovName(p), lat: f.lat, lon: f.lon, d: d, status: 'mapped', src: 'ov' }); }); }).catch(function () {}).then(run); };
       return Promise.all([run(), run(), run(), run()]).then(function () { return { items: out, rel: A.rel }; });
     });
   };
