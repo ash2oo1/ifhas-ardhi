@@ -92,7 +92,8 @@
   };
   C.CAT = CAT;
   C.catName = function (k) { return CAT[k] ? t(CAT[k][0], CAT[k][1]) : k; };
-  var OVP = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass-api.de/api/interpreter'];
+  /* overpass-api.de is often at capacity; the mail.ru mirror answers reliably but slowly (checked Dec 2026) */
+  var OVP = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
   /* one request at a time (the public servers allow very few per address), the same query answered once per session,
      and answers kept in this browser for 7 days */
   var OVQ = Promise.resolve(), OVM = {};
@@ -101,7 +102,7 @@
     k = k || 0;
     return fetch(OVP[k], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .catch(function (e) { if (k + 1 < OVP.length) return new Promise(function (res) { setTimeout(res, k === OVP.length - 2 ? 4000 : 800); }).then(function () { return overpassRaw(q, k + 1); }); throw new Error(t('خدمة الخرائط مشغولة الآن؛ أعد المحاولة بعد دقيقة.', 'The map service is busy; try again in a minute.')); });
+      .catch(function (e) { if (k + 1 < OVP.length) return new Promise(function (res) { setTimeout(res, [800, 5000, 10000][k] || 1000); }).then(function () { return overpassRaw(q, k + 1); }); throw new Error(t('خدمة الخرائط مشغولة الآن؛ أعد المحاولة بعد دقيقة.', 'The map service is busy; try again in a minute.')); });
   }
   function overpass(q) {
     var key = ovKey(q); if (OVM[key]) return OVM[key];
