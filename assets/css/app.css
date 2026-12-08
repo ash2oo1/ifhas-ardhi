@@ -86,3 +86,8 @@ details.more[open] summary{margin-bottom:8px}
 .lab-out .kv div{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 
 @media(max-width:900px){.toasts{bottom:calc(84px + env(safe-area-inset-bottom,0px))}}
+
+.page.wide{max-width:1320px}
+.svgbox{background:var(--bg-2,#f4f6f3);border-radius:12px;padding:10px;display:flex;justify-content:center}
+.svgbox svg text{fill:var(--ink,#1b2a24)}
+#satF .chip .num{font-size:11px;margin-inline-start:4px}

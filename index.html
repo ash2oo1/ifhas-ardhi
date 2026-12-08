@@ -57,7 +57,7 @@
 <section class="band" id="services">
   <div class="wrap">
     <div class="sec-h">
-      <h2 data-en="Nine checks. Order one, or all of them.">تسعة فحوصات. اطلب واحدًا أو كلها.</h2>
+      <h2 data-en="Thirteen services. Order one, or all of them.">ثلاث عشرة خدمة. اطلب واحدة أو كلها.</h2>
       <p data-en="Every check runs on its own and is billed on its own, so a buyer pays only for what the decision needs.">كل فحص يعمل وحده ويُطلب وحده، فيدفع الزبون فقط ثمن ما يحتاجه قراره.</p>
     </div>
     <div class="mods" id="mods"></div>
@@ -160,7 +160,11 @@
     growth: '<path d="M4 20V10l5-3v13M9 20V6l6-3v17M15 20v-9l5 2v7"/><path d="M3 20h18"/>',
     water: '<path d="M12 2v6"/><path d="M8 8h8l-1 4H9z"/><path d="M12 12v10"/><path d="M8 18c1.5 1 6.5 1 8 0"/>',
     lab: '<path d="M9 3h6M10 3v6L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-10V3"/><path d="M7.5 15h9"/>',
-    field: '<path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'
+    field: '<path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
+    hazard: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
+    air: '<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h8"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    sat: '<rect x="9" y="9" width="6" height="6" rx="1"/><path d="M3 6l4 4M17 14l4 4M7 3 3 7M21 17l-4 4M12 15v3M9 21h6"/>'
   };
   const MODS = [
     ['history', 'تاريخ الأرض بالأقمار الصناعية', 'Land history from satellites', 'صور القطعة عبر السنين، وتحوّل غطائها من زراعي إلى جرداء أو مبانٍ.', 'Images of the plot through the years, and how its cover changed from farmland to bare land or buildings.', 'remote'],
@@ -169,7 +173,11 @@
     ['soil', 'التربة ومناخها', 'Soil and its climate', 'نسب الطين والرمل والغرين والحموضة من النماذج العالمية والمقاطع المقاسة القريبة، مع حرارة التربة ورطوبتها.', 'Clay, sand, silt and pH from global models and nearby measured profiles, with soil temperature and moisture.', 'remote'],
     ['services', 'الخدمات ضمن نطاق تختاره', 'Services within your radius', 'المدارس والمستشفيات والمستوصفات والجامعات والأسواق والطرق ضمن 1 إلى 10 كم، وما لم يُسجَّل نتحقق منه بالقمر الصناعي أو ميدانيًا.', 'Schools, hospitals, clinics, universities, markets and roads within 1–10 km; what is not on record we verify by satellite or on site.', 'both'],
     ['growth', 'نمو العمران حولها', 'Urban growth around it', 'نسبة المباني حول القطعة كل سنة منذ 2017، كمؤشر على اتجاه قيمتها.', 'The share of buildings around the plot each year since 2017, as a sign of where its value is going.', 'remote'],
-    ['water', 'المياه الجوفية والآبار', 'Groundwater and wells', 'أعماق الآبار المسجلة قربها، والجسّ الكهربائي في الموقع لتحديد عمق الماء.', 'Depths of recorded wells nearby, and an electrical resistivity sounding on site to find the water.', 'field'],
+    ['hazard', 'السيول والزلازل والرمال وهبوط الأرض', 'Flash floods, earthquakes, sand and subsidence', 'مسارات السيول والوديان الجافة، وفيضان الأنهار لـ 100 سنة، والزلازل منذ 1900، وزحف الرمال، وقياس هبوط الأرض بالرادار.', 'Flash-flood paths and dry wadis, the 100-year river flood, earthquakes since 1900, sand encroachment, and radar subsidence measurement.', 'remote'],
+    ['air', 'الهواء ومصادر الإزعاج حولها', 'Air and nuisance sources around it', 'التلوث والغبار سنة بسنة مقارنة بحدود منظمة الصحة العالمية، والمعامل والمكبات وخطوط الضغط العالي والمواقع الأثرية حولها، وأيها في جهة الريح.', 'Pollution and dust year by year against WHO limits, and the factories, landfills, power lines and heritage sites around it, and which lie upwind.', 'remote'],
+    ['sun', 'الشمس والمناخ والنبات', 'Sun, climate and greenness', 'مسار الشمس وساعاتها على كل ضلع، والإشعاع الشمسي، وأيام الحر الشديد، والنبات والمياه حولها عبر 40 سنة.', 'The sun path and its hours on each side, solar radiation, extreme-heat days, and greenness and water around it over 40 years.', 'remote'],
+    ['sat', 'أحدث صورة ومراقبة يومية', 'Latest image and daily monitoring', 'صورة جديدة كل 5 أيام تقريبًا وكشف أي تغيّر في القطعة، ومراقبة يومية، وطلب صور تجارية حتى 30 سم.', 'A fresh image about every 5 days with change detection, daily monitoring, and commercial images down to 30 cm on order.', 'both'],
+    ['water', 'المياه الجوفية والآبار', 'Groundwater and wells', 'عمق الماء من نموذج عالمي، وأعماق الآبار المسجلة قربها، وقياس الفريق في الزيارة الميدانية.', 'Water depth from a global model, recorded wells nearby, and the team\'s measurement on the site visit.', 'field'],
     ['lab', 'تحليل عينة التربة', 'Soil sample analysis', 'نأخذ العينة، وتُقرأ نتائج المختبر (الملوحة والحموضة والجبس والكبريتات) وفق المعايير الدولية.', 'We take the sample; the lab results (salinity, pH, gypsum, sulphate) are read against international standards.', 'field'],
     ['field', 'التحقق الميداني ومسح الحدود', 'Site visit and boundary survey', 'زيارة الموقع ومسح حدود القطعة بجهاز GPS، فتُعلَّم بأنها «متحقق منها ميدانيًا».', 'A site visit and a GPS survey of the plot boundary, after which it is marked «field-verified».', 'field']
   ];

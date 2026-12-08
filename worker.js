@@ -6,6 +6,8 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (url.pathname === '/api/ovl') return overtureLatest(ctx);
+    if (url.pathname === '/api/ovt') return overtureRange(url, ctx);
     const lat = parseFloat(url.searchParams.get('lat')), lon = parseFloat(url.searchParams.get('lon'));
     if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return json({ ok: false, error: 'bad coordinates' }, 400);
     const cache = caches.default, key = new Request(url.origin + url.pathname + '?lat=' + lat.toFixed(4) + '&lon=' + lon.toFixed(4));
@@ -58,4 +60,31 @@ async function riverFlood(lat, lon) {
     if (v !== null) return { ok: true, depth: v < 0 || v > 1000 ? 0 : v, src: 'GloFAS FloodHazard100y' };
   }
   return { ok: false, error: 'no value' };
+}
+
+/* Overture Maps places (open data: Meta, Microsoft, Foursquare and others, ODbL/CDLA) — the latest release's PMTiles archive.
+   /api/ovl → { ok, rel, url } ; /api/ovt?rel=…&o=offset&n=length → the bytes (a range read through the edge cache). */
+const OV_HOST = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/';
+async function overtureLatest(ctx) {
+  const key = new Request('https://cache.ifhas/ovl'), cache = caches.default, hit = await cache.match(key);
+  if (hit) return hit;
+  let rel = null;
+  try { const r = await fetch('https://stac.overturemaps.org/catalog.json'); if (r.ok) { const j = await r.json(); rel = j.latest || ((j.links || []).find(l => l.latest) || {}).href; if (rel) rel = String(rel).replace(/^\.?\/?/, '').replace(/\/catalog\.json$/, ''); } } catch (e) {}
+  if (!rel || !/^\d{4}-\d{2}-\d{2}\.\d+$/.test(rel)) return json({ ok: false, error: 'no release' }, 502);
+  const res = json({ ok: true, rel, url: OV_HOST + rel + '/places.pmtiles' }, 200, DAY);
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+async function overtureRange(url, ctx) {
+  const rel = url.searchParams.get('rel') || '', o = parseInt(url.searchParams.get('o'), 10), n = parseInt(url.searchParams.get('n'), 10);
+  if (!/^\d{4}-\d{2}-\d{2}\.\d+$/.test(rel) || !(o >= 0) || !(n > 0 && n <= 4 * 1024 * 1024)) return json({ ok: false, error: 'bad range' }, 400);
+  const key = new Request('https://cache.ifhas/ovt/' + rel + '/' + o + '/' + n), cache = caches.default, hit = await cache.match(key);
+  if (hit) return hit;
+  const r = await fetch(OV_HOST + rel + '/places.pmtiles', { headers: { Range: 'bytes=' + o + '-' + (o + n - 1) } });
+  if (!(r.status === 206 || r.status === 200)) return json({ ok: false, error: 'upstream ' + r.status }, 502);
+  let body = await r.arrayBuffer();
+  if (r.status === 200 && body.byteLength > n) body = body.slice(o, o + n);
+  const res = new Response(body, { status: 200, headers: { 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=' + 30 * DAY, 'access-control-allow-origin': '*' } });
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
 }

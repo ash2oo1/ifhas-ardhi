@@ -94,6 +94,7 @@
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .catch(function (e) { if (k + 1 < OVP.length) return new Promise(function (res) { setTimeout(res, k === OVP.length - 2 ? 4000 : 300); }).then(function () { return overpass(q, k + 1); }); throw new Error(t('خدمة الخرائط مشغولة الآن؛ أعد المحاولة بعد دقيقة.', 'The map service is busy; try again in a minute.')); });
   }
+  C._overpass = overpass;
   C.services = function (ctx) {
     var R = Math.round(ctx.radiusKm * 1000), la = ctx.c[0].toFixed(6), lo = ctx.c[1].toFixed(6), A = '(around:' + R + ',' + la + ',' + lo + ')';
     var q1 = '[out:json][timeout:60];(nwr' + A + '[amenity~"^(school|kindergarten|college|university|hospital|clinic|doctors|pharmacy|place_of_worship|marketplace|fuel|police|fire_station|bank)$"];nwr' + A + '[shop~"^(supermarket|mall)$"];nwr' + A + '[healthcare~"^(hospital|clinic|centre)$"];);out center tags 600;';

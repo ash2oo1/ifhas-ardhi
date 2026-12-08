@@ -23,6 +23,7 @@ var SCHEMA = {
   FieldRequests: ['id', 'username', 'plotId', 'service', 'phone', 'address', 'notes', 'status', 'created', 'updated'],
   Wells: ['id', 'lat', 'lon', 'depth_m', 'water_level_m', 'quality', 'source', 'date', 'addedBy', 'verified', 'created'],
   Visits: ['id', 'plotId', 'date', 'visitor', 'data', 'created'],
+  Monitor: ['plotId', 'owner', 'n', 's', 'e', 'w', 'on', 'lastDate', 'newCount', 'checked', 'created'],
   Imagery: ['id', 'plotId', 'source', 'date', 'n', 's', 'e', 'w', 'fileId', 'note', 'status', 'addedBy', 'created', 'reviewedBy'],
   Settings: ['key', 'value'],
   Log: ['time', 'username', 'action', 'detail']
@@ -48,6 +49,7 @@ function setup() {
     Logger.log('Admin account: ali  ·  password: ' + pw);
   }
   imageryFolder_();
+  monitorTrigger_();
   setSetting_('installed', new Date().toISOString());
 }
 
@@ -80,6 +82,9 @@ function doPost(e) {
       'wells.add': function () { return wellsAdd_(u, d); },
       'visit.save': function () { need_(u, 'staff'); return visitSave_(u, d); },
       'visit.list': function () { return visitList_(u, d); },
+      'monitor.set': function () { return monitorSet_(u, d); },
+      'monitor.list': function () { return monitorList_(u); },
+      'monitor.seen': function () { return monitorSeen_(u, d); },
       'imagery.list': function () { return imageryList_(u, d); },
       'imagery.add': function () { need_(u, 'staff'); return imageryAdd_(u, d); },
       'imagery.review': function () { need_(u, 'staff'); return update_('Imagery', 'id', d.id, { status: d.status === 'reviewed' ? 'reviewed' : 'pending', reviewedBy: u.username }); },
@@ -207,7 +212,7 @@ function labsList_(u) {
 }
 function fieldRequest_(u, d) {
   var id = 'F-' + id_();
-  withLock_(function () { append_('FieldRequests', { id: id, username: u.username, plotId: d.plotId || '', service: oneOf_(d.service, ['gps', 'visit', 'sample', 'resistivity', 'full', 'archive', 'insar']), phone: String(d.phone || '').slice(0, 30), address: String(d.address || '').slice(0, 200), notes: String(d.notes || '').slice(0, 2000), status: 'new', created: now_(), updated: now_() }); });
+  withLock_(function () { append_('FieldRequests', { id: id, username: u.username, plotId: d.plotId || '', service: oneOf_(d.service, ['gps', 'visit', 'sample', 'resistivity', 'full', 'archive', 'insar', 'tasking']), phone: String(d.phone || '').slice(0, 30), address: String(d.address || '').slice(0, 200), notes: String(d.notes || '').slice(0, 2000), status: 'new', created: now_(), updated: now_() }); });
   return { id: id };
 }
 function fieldList_(u) { return rows_('FieldRequests').filter(function (x) { return isStaff_(u) || x.username === u.username; }).sort(function (a, b) { return String(a.created) < String(b.created) ? 1 : -1; }).slice(0, 300); }
@@ -304,3 +309,48 @@ function isTrue_(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
 function oneOf_(v, list) { return list.indexOf(v) >= 0 ? v : list[0]; }
 function randomPassword_() { var c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', s = ''; for (var i = 0; i < 12; i++) s += c.charAt(Math.floor(Math.random() * c.length)); return s; }
 function dist_(a, b, c, d) { var R = 6371000, r = Math.PI / 180, x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2), h = x * x + Math.cos(a * r) * Math.cos(c * r) * y * y; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); }
+
+/* ------------------------------------------------------------------ plot monitoring: a daily check for new clear Sentinel-2 images */
+function monitorTrigger_() {
+  var has = ScriptApp.getProjectTriggers().some(function (tr) { return tr.getHandlerFunction() === 'monitorTick'; });
+  if (!has) ScriptApp.newTrigger('monitorTick').timeBased().everyDays(1).atHour(6).create();
+}
+function monitorSet_(u, d) {
+  var p = find_('Plots', 'id', String(d.plotId || ''));
+  if (!p) throw msg_('احفظ القطعة أولًا.', 'Save the plot first.');
+  if (!isStaff_(u) && p.owner !== u.username) throw msg_('ليست لديك صلاحية لهذه القطعة.', 'You do not have access to this plot.');
+  var box = { n: +d.n, s: +d.s, e: +d.e, w: +d.w };
+  if (!(box.n > box.s && box.e > box.w && box.n - box.s < 1 && box.e - box.w < 1)) throw msg_('حدود القطعة غير صالحة.', 'Invalid plot bounds.');
+  withLock_(function () {
+    var cur = find_('Monitor', 'plotId', p.id);
+    if (cur) update_('Monitor', 'plotId', p.id, { on: d.on !== false, n: box.n, s: box.s, e: box.e, w: box.w, lastDate: dstr_(cur.lastDate) || String(d.last || '').slice(0, 10) });
+    else append_('Monitor', { plotId: p.id, owner: p.owner, n: box.n, s: box.s, e: box.e, w: box.w, on: d.on !== false, lastDate: String(d.last || '').slice(0, 10), newCount: 0, checked: '', created: now_() });
+  });
+  return true;
+}
+function dstr_(v) { return v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone() || 'GMT', 'yyyy-MM-dd') : String(v || '').slice(0, 10); }
+function monitorList_(u) { return rows_('Monitor').filter(function (r) { return isStaff_(u) || r.owner === u.username; }).map(function (r) { r.lastDate = dstr_(r.lastDate); return r; }); }
+function monitorSeen_(u, d) {
+  var r = find_('Monitor', 'plotId', String(d.plotId || '')); if (!r) return false;
+  if (!isStaff_(u) && r.owner !== u.username) return false;
+  withLock_(function () { update_('Monitor', 'plotId', r.plotId, { newCount: 0 }); });
+  return true;
+}
+/* runs daily (installed by setup): asks the open STAC catalogue for clear Sentinel-2 scenes newer than the last one seen */
+function monitorTick() {
+  var list = rows_('Monitor').filter(function (r) { return isTrue_(r.on); }), today = new Date();
+  list.forEach(function (r) {
+    try {
+      var since = r.lastDate ? dstr_(r.lastDate) : Utilities.formatDate(new Date(today.getTime() - 30 * 864e5), 'GMT', 'yyyy-MM-dd');
+      var body = { collections: ['sentinel-2-l2a'], intersects: { type: 'Polygon', coordinates: [[[+r.w, +r.s], [+r.e, +r.s], [+r.e, +r.n], [+r.w, +r.n], [+r.w, +r.s]]] }, datetime: since + 'T23:59:59Z/' + Utilities.formatDate(today, 'GMT', "yyyy-MM-dd'T'HH:mm:ss'Z'"), limit: 50 };
+      var res = UrlFetchApp.fetch('https://planetarycomputer.microsoft.com/api/stac/v1/search', { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+      if (res.getResponseCode() !== 200) return;
+      var f = (JSON.parse(res.getContentText()).features || []).filter(function (it) { return (it.properties['eo:cloud_cover'] || 0) <= 20; });
+      var dates = {}; f.forEach(function (it) { dates[String(it.properties.datetime).slice(0, 10)] = 1; });
+      var ds = Object.keys(dates).filter(function (x) { return x > since; }).sort();
+      var patch = { checked: now_() };
+      if (ds.length) { patch.lastDate = ds[ds.length - 1]; patch.newCount = (+r.newCount || 0) + ds.length; }
+      withLock_(function () { update_('Monitor', 'plotId', r.plotId, patch); });
+    } catch (e) { log_('system', 'monitor', r.plotId + ' ' + e); }
+  });
+}

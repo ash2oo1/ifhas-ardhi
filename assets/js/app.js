@@ -17,14 +17,14 @@
   $('#out').addEventListener('click', function () { IA.logout(); });
 
   /* ================================================================ views */
-  var VIEWS = ['check', 'plots', 'lab', 'field', 'wells', 'users'];
+  var VIEWS = ['check', 'plots', 'sats', 'lab', 'field', 'wells', 'users'];
   function go(v) {
     if (VIEWS.indexOf(v) < 0 || (v === 'users' && !(S.user && S.user.role === 'admin'))) v = 'check';
     VIEWS.forEach(function (k) { var el = $('#v-' + k); if (el) el.hidden = k !== v; });
     $$('#tabs button,#mtabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); });
     if (history.replaceState) history.replaceState(null, '', '#' + v);
     if (v === 'check' && map) setTimeout(function () { map.invalidateSize(); }, 60);
-    if (v === 'plots') loadPlots(); if (v === 'lab') renderLab(); if (v === 'field') renderField(); if (v === 'wells') renderWells(); if (v === 'users') renderUsers();
+    if (v === 'plots') loadPlots(); if (v === 'sats') renderSats(); if (v === 'lab') renderLab(); if (v === 'field') renderField(); if (v === 'wells') renderWells(); if (v === 'users') renderUsers();
   }
   $$('#tabs button,#mtabs button').forEach(function (b) { b.addEventListener('click', function () { go(b.dataset.v); }); });
   document.addEventListener('ia:lang', function () { renderChecks(); renderResults(); var v = location.hash.slice(1); if (v && v !== 'check') go(v); if (S.user) $('#who').textContent = (S.user.name || S.user.username) + ' · ' + roleName(S.user.role); });
@@ -130,12 +130,14 @@
     if (r.error) return '<div class="res"><div class="res-h"><h3>' + esc(C.name(id)) + '</h3><span class="pill bad">' + t('تعذّر', 'Failed') + '</span></div><div class="res-b"><p>' + esc(r.error) + '</p><div><button class="btn sm" data-run="' + id + '">' + t('أعد المحاولة', 'Try again') + '</button></div></div></div>';
     var lv = LV[r.level] || LV.info, cf = CONF[r.conf] || CONF.global;
     var h = '<div class="res" data-res="' + id + '"><div class="res-h"><h3>' + esc(C.name(id)) + '</h3><span class="pill ' + r.level + '">' + t(lv[0], lv[1]) + (r.score != null ? ' · <span class="num">' + r.score + '</span>' : '') + '</span></div><div class="res-b"><p>' + esc(r.summary) + '</p>';
-    if (r.rows && r.rows.length) h += '<div class="kv">' + r.rows.map(function (x) { return '<div><span>' + esc(x[0]) + '</span><span>' + (x[2] ? '<span class="pill ' + x[2] + '">' + esc(x[1]) + '</span>' : esc(x[1])) + '</span></div>'; }).join('') + '</div>';
+    if (r.rows && r.rows.length) h += '<div class="kv">' + r.rows.map(function (x) { var v = esc(x[1]); if (!/[\u0600-\u06FF]/.test(String(x[1]))) v = '<bdi dir="ltr">' + v + '</bdi>'; return '<div><span>' + esc(x[0]) + '</span><span>' + (x[2] ? '<span class="pill ' + x[2] + '">' + v + '</span>' : v) + '</span></div>'; }).join('') + '</div>';
+    if (r.data && r.data.svg) h += '<div class="svgbox" dir="ltr">' + r.data.svg + '</div>';
     if (id === 'services') h += svcList(r);
     if (id === 'history' && r.data && r.data.wayback && r.data.wayback.length) h += '<b style="font-size:14px">' + t('صور عالية الدقة (من 2014)', 'High-resolution images (from 2014)') + '</b><div class="yr" dir="ltr"><span class="small">' + r.data.wayback[0].date.slice(0, 4) + '</span><input type="range" id="wbR" min="0" max="' + (r.data.wayback.length - 1) + '" value="' + (r.data.wayback.length - 1) + '"><span class="num small" id="wbD">' + r.data.wayback[r.data.wayback.length - 1].date + '</span></div><div class="row-btns"><button class="btn sm" id="wbOn">' + t('اعرض صورة هذا التاريخ على الخريطة', 'Show this date on the map') + '</button><button class="btn sm" id="wbOff">' + t('الصورة الحالية', 'Current image') + '</button></div>';
     if (id === 'history') h += '<b style="font-size:14px">' + t('صور لاندسات الأقدم (1973–2013)', 'Older Landsat images (1973–2013)') + '</b><p class="small mute">' + t('دقة 79 م حتى 1982 و30 م بعدها: تُظهر الحقول والأنهار والعمران حول القطعة، وليست تفاصيل القطعة نفسها.', '79 m up to 1982 and 30 m after: they show the fields, rivers and buildings around the plot, not the details of the plot itself.') + '</p><div class="chips" id="lsY">' + [1973, 1976, 1979, 1982, 1985, 1988, 1991, 1994, 1997, 2000, 2003, 2006, 2009, 2011, 2013].map(function (y) { return '<button class="chip" data-ly="' + y + '">' + y + '</button>'; }).join('') + '</div><div id="lsOut" class="small mute"></div><div id="archBox" style="display:grid;gap:10px"></div>';
     if (id === 'subsidence') h += '<div><button class="btn sm accent" data-field="insar">' + t('اطلب قياس هبوط الأرض بالرادار', 'Request a radar subsidence measurement') + '</button></div>';
-    if (r.data && r.data.overlay) h += '<div><button class="btn sm" data-ov="' + id + '">' + t('اعرض على الخريطة: ', 'Show on the map: ') + esc(t(r.data.overlay.name[0], r.data.overlay.name[1])) + '</button></div>';
+    if (r.data && r.data.overlay) h += '<div class="row-btns"><button class="btn sm" data-ov="' + id + '">' + t('اعرض على الخريطة: ', 'Show on the map: ') + esc(t(r.data.overlay.name[0], r.data.overlay.name[1])) + '</button>' + (r.data.overlay2 ? '<button class="btn sm" data-ov2="' + id + '">' + t('قارن بـ ', 'Compare with ') + esc(t(r.data.overlay2.name[0], r.data.overlay2.name[1])) + '</button>' : '') + '</div>';
+    if (id === 'latest') h += '<div class="row-btns"><button class="btn sm accent" id="bMon">' + t('راقب هذه القطعة يوميًا', 'Monitor this plot daily') + '</button><button class="btn sm" data-field="tasking">' + t('اطلب صورة حديثة عالية الدقة (30–50 سم)', 'Order a fresh high-resolution image (30–50 cm)') + '</button></div><p class="small mute" id="monMsg" style="margin:0"></p>';
     if (id === 'flood') h += '<div><button class="btn sm" data-ovk="glofas">' + t('اعرض خريطة فيضان الـ 100 سنة', 'Show the 100-year flood map') + '</button></div>';
     if (id === 'water' && (!r.data || !r.data.wells.length)) h += '<div><button class="btn sm accent" data-field="resistivity">' + t('اطلب جسًّا كهربائيًا للمياه الجوفية', 'Request a resistivity sounding for groundwater') + '</button></div>';
     if (r.note) h += '<p class="small mute">' + esc(r.note) + '</p>';
@@ -152,6 +154,8 @@
   function bindResults() {
     $$('#results [data-run]').forEach(function (b) { b.addEventListener('click', function () { runChecks([b.dataset.run]); }); });
     $$('#results [data-ov]').forEach(function (b) { b.addEventListener('click', function () { setOverlay('res:' + b.dataset.ov, true); }); });
+    $$('#results [data-ov2]').forEach(function (b) { b.addEventListener('click', function () { setOverlay('res:' + b.dataset.ov2, false); setOverlay('res2:' + b.dataset.ov2, true); }); });
+    var bm = $('#bMon'); if (bm) bm.addEventListener('click', function () { if (!S.plotId) return IA.toast(t('احفظ القطعة أولًا ثم فعّل المراقبة.', 'Save the plot first, then turn on monitoring.'), 'bad'); bm.disabled = true; var c = G.centroid(S.ring), bb = G.bbox(S.ring, 40); IA.api('monitor.set', { plotId: S.plotId, on: true, n: bb.n, s: bb.s, e: bb.e, w: bb.w, last: S.results.latest && S.results.latest.data ? S.results.latest.data.date : '' }).then(function () { $('#monMsg').textContent = t('المراقبة مفعّلة: يتحقق النظام كل يوم من صور Sentinel-2 الجديدة لهذه القطعة، وتظهر في «قطعي».', 'Monitoring is on: the system checks every day for new Sentinel-2 images of this plot; they show in «My plots».'); }).catch(function (e) { bm.disabled = false; IA.toast(e.message, 'bad'); }); });
     $$('#results [data-ovk]').forEach(function (b) { b.addEventListener('click', function () { setOverlay(b.dataset.ovk, true); }); });
     renderLayers();
     $$('#results [data-field]').forEach(function (b) { b.addEventListener('click', function () { openField(b.dataset.field); }); });
@@ -248,13 +252,14 @@
   var OV = {}, ovOn = {};
   function ovDefs() {
     var d = [['hill', t('التضاريس المظللة', 'Shaded relief')], ['glofas', t('فيضان نهري كل 100 سنة', '100-year river flood')]];
-    Object.keys(S.results).forEach(function (k) { var r = S.results[k]; if (r && r.data && r.data.overlay) d.push(['res:' + k, t(r.data.overlay.name[0], r.data.overlay.name[1])]); });
+    Object.keys(S.results).forEach(function (k) { var r = S.results[k]; if (r && r.data && r.data.overlay) d.push(['res:' + k, t(r.data.overlay.name[0], r.data.overlay.name[1])]); if (r && r.data && r.data.overlay2) d.push(['res2:' + k, t(r.data.overlay2.name[0], r.data.overlay2.name[1])]); });
     return d;
   }
   function makeOv(key) {
     if (key === 'hill') return L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 16, opacity: 0.55, attribution: 'Esri' });
     if (key === 'glofas') return L.tileLayer.wms('https://ows.globalfloods.eu/glofas-ows/ows.py', { layers: 'FloodHazard100y', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.75, attribution: 'GloFAS · JRC CEMS' });
-    var r = S.results[key.slice(4)], o = r && r.data && r.data.overlay; if (!o) return null;
+    var two = key.indexOf('res2:') === 0, r = S.results[key.slice(two ? 5 : 4)], o = r && r.data && (two ? r.data.overlay2 : r.data.overlay); if (!o) return null;
+    if (o.kind === 'points') { var gp = L.layerGroup(); o.pts.forEach(function (p) { L.circleMarker([p.lat, p.lon], { radius: 6, color: '#fff', weight: 1.5, fillColor: p.c, fillOpacity: 0.9 }).bindPopup(esc(p.tip)).addTo(gp); }); return gp; }
     if (o.kind === 'image') return L.imageOverlay(o.url, [[o.b.s, o.b.w], [o.b.n, o.b.e]], { opacity: o.opacity || 1 });
     if (o.kind === 'quakes') { var g = L.layerGroup(); o.events.forEach(function (e) { L.circleMarker([e.lat, e.lon], { radius: Math.max(3, (e.mag - 3) * 3.2), color: '#fff', weight: 1, fillColor: e.mag >= 6 ? '#B23A2E' : e.mag >= 5 ? '#E07A3F' : '#C27A12', fillOpacity: 0.85 }).bindPopup('<b>M ' + F(e.mag, 1) + '</b> · ' + e.year + '<br>' + C.m(e.d) + '<br><small>' + esc(e.place || '') + '</small>').addTo(g); }); return g; }
     return null;
@@ -262,7 +267,7 @@
   function setOverlay(key, on) {
     if (OV[key]) { map.removeLayer(OV[key]); delete OV[key]; }
     ovOn[key] = on;
-    if (on) { var l = makeOv(key); if (l) { OV[key] = l.addTo(map); if (poly) poly.bringToFront(); if (key === 'res:quake') map.setView(G.centroid(S.ring), 7); else if (key.indexOf('res:') === 0 && S.ring.length >= 3) map.fitBounds(L.latLngBounds(S.ring).pad(8)); } }
+    if (on) { var l = makeOv(key); if (l) { OV[key] = l.addTo(map); if (poly) poly.bringToFront(); if (key === 'res:quake') map.setView(G.centroid(S.ring), 7); else if ((key.indexOf('res:') === 0 || key.indexOf('res2:') === 0) && S.ring.length >= 3) map.fitBounds(L.latLngBounds(S.ring).pad(8)); } }
     renderLayers();
   }
   function renderLayers() {
@@ -323,18 +328,25 @@
     window.open('report.html' + (S.reportId ? '?id=' + encodeURIComponent(S.reportId) : '?draft=1'), '_blank');
   });
   $('#bField').addEventListener('click', function () { openField(''); });
-  function openField(kind) { S.fieldKind = kind; go('field'); }
+  function openField(kind, note) { S.fieldKind = kind; S.fieldNote = note || ''; go('field'); }
 
   /* ================================================================ my plots */
   function loadPlots() {
     var box = $('#plotList'); box.innerHTML = '<div class="empty"><span class="spin"></span></div>';
-    IA.api('plots.list').then(function (list) {
+    Promise.all([IA.api('plots.list'), IA.api('monitor.list').catch(function () { return []; })]).then(function (res) {
+      var list = res[0], MON = {}; (res[1] || []).forEach(function (x) { MON[x.plotId] = x; });
       if (!list.length) { box.innerHTML = '<div class="empty">' + t('لا توجد قطع محفوظة بعد.', 'No saved plots yet.') + '</div>'; return; }
-      box.innerHTML = list.map(function (p) { return '<div class="item"><div><h3>' + esc(p.name) + '</h3><div class="mute num">' + F(+p.area, 0) + t(' م² · ', ' m² · ') + esc(String(p.created).slice(0, 10)) + (p.score !== '' && p.score != null ? t(' · الدرجة ', ' · score ') + esc(p.score) : '') + (p.owner && p.owner !== S.user.username ? ' · ' + esc(p.owner) : '') + '</div></div><div class="row-btns"><button class="btn sm primary" data-open="' + esc(p.id) + '">' + t('افتح', 'Open') + '</button>' + (p.reportId ? '<a class="btn sm" target="_blank" href="report.html?id=' + encodeURIComponent(p.reportId) + '">' + t('التقرير', 'Report') + '</a>' : '') + '</div></div>'; }).join('');
+      box.innerHTML = list.map(function (p) { return '<div class="item"><div><h3>' + esc(p.name) + '</h3><div class="mute num">' + F(+p.area, 0) + t(' م² · ', ' m² · ') + esc(String(p.created).slice(0, 10)) + (p.score !== '' && p.score != null ? t(' · الدرجة ', ' · score ') + esc(p.score) : '') + (p.owner && p.owner !== S.user.username ? ' · ' + esc(p.owner) : '') + '</div>' + monBadge(MON[p.id]) + '</div><div class="row-btns"><button class="btn sm primary" data-open="' + esc(p.id) + '">' + t('افتح', 'Open') + '</button>' + (p.reportId ? '<a class="btn sm" target="_blank" href="report.html?id=' + encodeURIComponent(p.reportId) + '">' + t('التقرير', 'Report') + '</a>' : '') + '</div></div>'; }).join('');
       $$('[data-open]', box).forEach(function (b) { b.addEventListener('click', function () { openPlot(list.filter(function (p) { return p.id === b.dataset.open; })[0]); }); });
     }).catch(function (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
+  function monBadge(x) {
+    if (!x || !(x.on === true || x.on === 'TRUE')) return '';
+    var nw = +x.newCount || 0;
+    return '<div style="margin-top:6px"><span class="pill ' + (nw ? 'warn' : 'ok') + '">' + t('مراقَبة', 'Monitored') + (x.lastDate ? t(' · آخر صورة ', ' · latest image ') + esc(String(x.lastDate).slice(0, 10)) : '') + (nw ? t(' · صور جديدة: ', ' · new images: ') + nw : '') + '</span></div>';
+  }
   function openPlot(p) {
+    IA.api('monitor.seen', { plotId: p.id }).catch(function () {});
     S.plotId = p.id; S.ring = JSON.parse(p.ring); $('#pName').value = p.name; S.radius = +p.radiusKm || 5; S.results = {}; S.reportId = p.reportId || '';
     C.LIST.forEach(function (c) { S.status[c.id] = 'idle'; });
     $$('#radius .chip').forEach(function (x) { x.classList.toggle('on', +x.dataset.r === S.radius); });
@@ -343,6 +355,23 @@
       var res = r.results || {}; Object.keys(res).forEach(function (k) { var x = res[k]; S.results[k] = { id: k, level: x.level, score: x.score, summary: x.summary, rows: x.rows, conf: x.conf, src: x.src, note: x.note, at: x.at, data: k === 'services' ? { items: (x.items || []).map(function (a) { return { cat: a[0], name: a[1], lat: a[2], lon: a[3], d: a[4], status: a[5] }; }), road: { d: Infinity } } : {} }; S.status[k] = 'ok'; });
       $('#notes').value = r.notes || ''; renderChecks(); renderResults();
     }).catch(function () {}); else { renderChecks(); renderResults(); }
+  }
+
+  /* ================================================================ satellites catalogue */
+  var satF = 'all';
+  function renderSats() {
+    var SA = window.SATS, pg = $('#satsPage'); if (!SA) return;
+    var keys = ['all'].concat(Object.keys(SA.ACC));
+    var rows = SA.ROWS.filter(function (r) { return satF === 'all' || r[0] === satF; });
+    var used = {}; rows.forEach(function (r) { used[r[8]] = 1; });
+    pg.innerHTML = '<h1>' + t('الأقمار الصناعية', 'Satellites') + '</h1><p class="lead">' + t('أهم أقمار تصوير الأرض في العالم، وكيف تصل كل منها إلى أرضك: ما يعمل داخل النظام الآن، وما هو مجاني ويعالجه الفريق، وما يُطلب تجاريًا، وما هو عسكري لا يُباع.', 'The world\'s key Earth-imaging satellites, and how each reaches your land: what runs inside the system now, what is free and processed by the team, what is ordered commercially, and what is military and not sold.') + '</p>' +
+      '<div class="chips" id="satF">' + keys.map(function (k) { return '<button class="chip' + (satF === k ? ' on' : '') + '" data-sf="' + k + '">' + (k === 'all' ? t('الكل', 'All') : esc(t(SA.ACC[k][0], SA.ACC[k][1]))) + ' <span class="num mute">' + (k === 'all' ? SA.ROWS.length : SA.ROWS.filter(function (r) { return r[0] === k; }).length) + '</span></button>'; }).join('') + '</div>' +
+      '<div class="tbl-wrap card" style="padding:0"><table class="tbl"><thead><tr><th>' + t('القمر', 'Satellite') + '</th><th>' + t('الجهة', 'Operator') + '</th><th>' + t('النوع', 'Type') + '</th><th>' + t('السنوات', 'Years') + '</th><th>' + t('الدقة', 'Resolution') + '</th><th>' + t('ما يفيد في فحص الأرض', 'Use for land checks') + '</th><th>' + t('الوصول', 'Access') + '</th></tr></thead><tbody>' +
+      rows.map(function (r) { var A = SA.ACC[r[0]], T = SA.TYP[r[1]] || ['', '']; return '<tr><td class="ltr"><b>' + esc(r[2]) + '</b><br><a class="small" target="_blank" rel="noopener" href="' + esc(SA.SRC[r[8]][1]) + '">' + t('المصدر', 'source') + '</a></td><td class="ltr small">' + esc(r[3]) + '</td><td>' + esc(t(T[0], T[1])) + '</td><td class="num ltr">' + esc(r[4]) + '</td><td class="num ltr">' + esc(r[5]) + '</td><td class="small">' + esc(t(r[6], r[7])) + '</td><td><span class="pill ' + A[2] + '">' + esc(t(A[0], A[1])) + '</span>' + (r[0] === 'buy' ? '<br><button class="btn sm" style="margin-top:6px" data-task="' + esc(r[2]) + '">' + t('اطلب صورة', 'Order an image') + '</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<p class="small mute">' + t('الصور التجارية تُطلب عبر الفريق ويُحدَّد سعرها لكل طلب بحسب القمر والمساحة وكون الصورة من الأرشيف أو تصويرًا جديدًا. صور الأقمار العسكرية الحديثة لا تُباع لأي جهة مدنية؛ المتاح منها هو الأرشيف المرفوعة عنه السرية (1960–1984).', 'Commercial images are ordered through the team and priced per order by satellite, area, and archive versus new capture. Modern military satellite images are not sold to civilians; what is available is the declassified archive (1960–1984).') + '</p>' +
+      '<details class="more"><summary>' + t('مصادر هذه الصفحة', 'Sources for this page') + '</summary><ul class="small">' + Object.keys(used).map(function (k) { return '<li class="ltr"><a target="_blank" rel="noopener" href="' + esc(SA.SRC[k][1]) + '">' + esc(SA.SRC[k][0]) + '</a></li>'; }).join('') + '</ul></details>';
+    $$('[data-sf]', pg).forEach(function (b) { b.onclick = function () { satF = b.dataset.sf; renderSats(); }; });
+    $$('[data-task]', pg).forEach(function (b) { b.onclick = function () { openField('tasking', t('القمر المطلوب: ', 'Requested satellite: ') + b.dataset.task); }; });
   }
 
   /* ================================================================ lab analysis */
@@ -376,7 +405,7 @@
   }
 
   /* ================================================================ field requests */
-  var SVC = { insar: ['قياس هبوط الأرض برادار Sentinel-1 (InSAR)', 'Ground subsidence measurement with Sentinel-1 radar (InSAR)'], archive: ['صور تاريخية أقدم للأرض (1960–1984) يجهزها الفريق', 'Older historical images of the land (1960–1984), prepared by the team'], gps: ['مسح حدود القطعة بجهاز GPS', 'GPS survey of the plot boundary'], visit: ['زيارة موقع وتحقق من الخدمات المحيطة', 'Site visit and check of the services around'], sample: ['أخذ عينة تربة وتحليلها مختبريًا', 'Soil sampling and lab analysis'], resistivity: ['جسّ كهربائي للمياه الجوفية', 'Resistivity sounding for groundwater'], full: ['فحص ميداني شامل', 'Full field inspection'] };
+  var SVC = { tasking: ['صورة حديثة عالية الدقة بطلب من قمر تجاري (30–50 سم)', 'Fresh high-resolution image ordered from a commercial satellite (30–50 cm)'], insar: ['قياس هبوط الأرض برادار Sentinel-1 (InSAR)', 'Ground subsidence measurement with Sentinel-1 radar (InSAR)'], archive: ['صور تاريخية أقدم للأرض (1960–1984) يجهزها الفريق', 'Older historical images of the land (1960–1984), prepared by the team'], gps: ['مسح حدود القطعة بجهاز GPS', 'GPS survey of the plot boundary'], visit: ['زيارة موقع وتحقق من الخدمات المحيطة', 'Site visit and check of the services around'], sample: ['أخذ عينة تربة وتحليلها مختبريًا', 'Soil sampling and lab analysis'], resistivity: ['جسّ كهربائي للمياه الجوفية', 'Resistivity sounding for groundwater'], full: ['فحص ميداني شامل', 'Full field inspection'] };
   var FST = { new: ['جديد', 'New', 'info'], scheduled: ['مجدول', 'Scheduled', 'warn'], done: ['منجز', 'Done', 'ok'], cancelled: ['ملغى', 'Cancelled', 'idle'] };
   function renderField() {
     var pg = $('#fieldPage');
@@ -384,7 +413,7 @@
       '<form class="card" id="fF" style="display:grid;gap:14px"><div class="grid2"><label class="f"><span>' + t('الخدمة', 'Service') + '</span><select class="in" id="fS">' + Object.keys(SVC).map(function (k) { return '<option value="' + k + '"' + (S.fieldKind === k ? ' selected' : '') + '>' + esc(t(SVC[k][0], SVC[k][1])) + '</option>'; }).join('') + '</select></label><label class="f"><span>' + t('القطعة', 'Plot') + '</span><select class="in" id="fP"><option value="">' + t('— قطعة غير محفوظة —', '— unsaved plot —') + '</option></select></label></div>' +
       '<div class="grid2"><label class="f"><span>' + t('هاتف التواصل', 'Contact phone') + '</span><input class="in ltr" id="fT" inputmode="tel" autocomplete="tel"></label><label class="f"><span>' + t('الموقع أو العنوان', 'Location or address') + '</span><input class="in" id="fA"></label></div>' +
       '<label class="f"><span>' + t('ملاحظات', 'Notes') + '</span><textarea class="in" id="fN"></textarea></label><div class="row-btns"><button class="btn primary">' + t('أرسل الطلب', 'Send the request') + '</button></div></form><h2 style="margin:8px 0 0;font-size:20px">' + t('الطلبات', 'Requests') + '</h2><div class="list" id="fList"></div>' + (staff() ? visitFormHtml() : '');
-    S.fieldKind = '';
+    S.fieldKind = ''; if (S.fieldNote) { $('#fN').value = S.fieldNote; S.fieldNote = ''; }
     if (staff()) bindVisit();
     if (S.ring.length >= 3) { var c = G.centroid(S.ring); $('#fA').value = c[0].toFixed(6) + ', ' + c[1].toFixed(6); }
     IA.api('plots.list').then(function (list) { $('#fP').innerHTML += list.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === S.plotId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join(''); }).catch(function () {});
