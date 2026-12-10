@@ -47,6 +47,7 @@ h1.title{margin:0;font-size:26px;line-height:1.25}
 <script src="assets/js/checks.js"></script>
 <script src="assets/js/hazards.js"></script>
 <script src="assets/js/more.js"></script>
+<script src="assets/js/verdict.js"></script>
 <script>
 {
   const t = IA.t, esc = IA.esc, F = IA.fmt, C = window.CHECKS, q = new URLSearchParams(location.search);
@@ -77,7 +78,8 @@ h1.title{margin:0;font-size:26px;line-height:1.25}
       <div class="top"><div style="display:grid;gap:12px"><h1 class="title">${esc(p.name || '')}</h1>
         <div class="facts"><div><b class="num">${F(+p.area, 0)} ${t('م²', 'm²')}</b><span>${t('المساحة', 'Area')} · ${F(+p.area / 2500, 2)} ${t('دونم', 'dunam')}</span></div><div><b class="num ltr">${(+p.lat).toFixed(6)}, ${(+p.lon).toFixed(6)}</b><span>${t('مركز القطعة (WGS84)', 'Plot centre (WGS84)')}</span></div><div><b class="num">${F(+p.radiusKm, 1)} ${t('كم', 'km')}</b><span>${t('نطاق البحث حول القطعة', 'Search radius around the plot')}</span></div><div><b>${esc(R.by || '')}</b><span>${t('أعدّه', 'Prepared by')}</span></div></div></div>
         <div>${sketch(ring)}</div></div>
-      <div class="score"><div class="ring" style="--v:${sc || 0}"><div class="num">${sc == null ? '—' : sc}</div></div><div><b style="font-size:17px">${t('الدرجة العامة من 100', 'Overall score out of 100')}</b><p>${t('محسوبة من الفحوصات المنفذة فقط، ولكل فحص وزنه: ', 'Computed from the checks performed only, each by its weight: ')}${order.map(id => esc(C.name(id)) + ' ' + C.weight(id) + ' %').join(' · ')}</p></div></div>
+      ${C.verdictHtml(C.verdict(R.results || {}, +p.area))}
+      <p style="font-size:12px;color:#5c6b65;margin:-6px 0 14px">${t('الدرجة من 100 محسوبة من الفحوصات المنفذة فقط، ولكل فحص وزنه: ', 'The score out of 100 is computed from the checks performed only, each by its weight: ')}${order.filter(id => C.weight(id)).map(id => esc(C.name(id)) + ' ' + C.weight(id) + ' %').join(' · ')}</p>
       ${order.map(id => { const r = R.results[id], lv = LV[r.level] || LV.info, cf = CONF[r.conf] || CONF.global; return `<section class="sec"><h2><span>${esc(C.name(id))}</span><span class="pill ${r.level}">${t(lv[0], lv[1])}${r.score != null ? ' · ' + r.score : ''}</span></h2><div class="b"><p>${esc(r.summary)}</p>${(r.rows || []).length ? '<div class="kv">' + r.rows.map(x => `<div><span>${esc(x[0])}</span><span>${/[\u0600-\u06FF]/.test(String(x[1])) ? esc(x[1]) : '<bdi dir="ltr">' + esc(x[1]) + '</bdi>'}</span></div>`).join('') + '</div>' : ''}${id === 'services' && r.items ? `<p class="small mute">${t('منشآت متحقق منها: ', 'Verified places: ')}${r.items.filter(a => a[5] === 'sat' || a[5] === 'field').length} ${t('من ', 'of ')}${r.items.filter(a => a[5] !== 'absent').length}</p>` : ''}${r.note ? `<p class="small mute">${esc(r.note)}</p>` : ''}<div class="src">${t(cf[0], cf[1])} · <span class="ltr">${esc(r.src || '')}</span>${r.at ? ' · ' + esc(String(r.at).slice(0, 10)) : ''}</div></div></section>`; }).join('')}
       <div id="visit"></div>
       <div id="arch"></div>

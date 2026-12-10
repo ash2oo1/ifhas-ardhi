@@ -124,7 +124,7 @@
     $('#finish').hidden = !ids.length;
     if (!ids.length) { $('#results').innerHTML = ''; return; }
     var sc = C.overall(S.results);
-    var head = '<div class="score-box"><div class="ring" style="--v:' + (sc || 0) + '"><div class="num">' + (sc == null ? '—' : sc) + '</div></div><div><b style="font-size:17px">' + t('الدرجة العامة', 'Overall score') + '</b><p>' + t('محسوبة من الفحوصات المكتملة فقط، بحسب وزن كل فحص.', 'Computed from the completed checks only, by the weight of each check.') + '</p></div></div>';
+    var head = C.verdictHtml(C.verdict(S.results, S.ring.length >= 3 ? G.area(S.ring) : 0));
     $('#results').innerHTML = head + ids.map(card).join('');
     bindResults();
   }
