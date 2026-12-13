@@ -91,3 +91,21 @@ details.more[open] summary{margin-bottom:8px}
 .svgbox{background:var(--bg-2,#f4f6f3);border-radius:12px;padding:10px;display:flex;justify-content:center}
 .svgbox svg text{fill:var(--ink,#1b2a24)}
 #satF .chip .num{font-size:11px;margin-inline-start:4px}
+
+/* field tools */
+.stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+.walk{border:1px dashed var(--line-2);border-radius:12px;padding:12px;display:grid;gap:10px;background:var(--surface-2)}
+.walk-live{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#bMe.primary{background:var(--green-700);color:#fff}
+.adm-lb{pointer-events:none}
+.adm-lb span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:600 12px/1.2 var(--font);color:#fff;text-shadow:0 0 3px #000,0 0 6px #000,0 0 2px #000}
+.adm-lb.g span{font-size:15px;font-weight:700;color:#FFE08A;letter-spacing:.01em}
+.adm-lb.c span{font-size:11px;color:#FFE08A}
+/* image analysis */
+.img-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px;align-items:start}
+.img-right{display:grid;gap:16px;position:sticky;top:12px}
+#imMap{height:min(62vh,560px);border-radius:10px;background:#1d2a23}
+.pct{display:flex;height:22px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.pct span{display:block}
+.leaflet-image-layer.pix{image-rendering:pixelated}
+@media(max-width:900px){.img-grid{grid-template-columns:minmax(0,1fr)}.img-right{position:static;order:-1}#imMap{height:46vh}}

@@ -1,9 +1,10 @@
 /* افحص أرضي — the system: plot drawing, checks, results, saving, lab, field requests, wells and users. */
 (function () {
   'use strict';
-  var IA = window.IA, G = window.GEO, C = window.CHECKS, LAB = window.LAB, L = window.L;
+  var IA = window.IA, G = window.GEO, C = window.CHECKS, LAB = window.LAB, L = window.L, FD = window.FIELD, RL = window.RELIEF;
   var $ = IA.$, $$ = IA.$$, t = IA.t, F = IA.fmt, esc = IA.esc;
-  var S = { ring: [], drawing: false, radius: 5, results: {}, status: {}, sel: {}, plotId: '', reportId: '', user: null, addPoi: false };
+  var S = { ring: [], drawing: false, radius: 5, results: {}, status: {}, sel: {}, plotId: '', reportId: '', user: null, addPoi: false, sigma: 0 };
+  window.APP = { ring: function () { return S.ring; }, name: function () { return $('#pName').value.trim(); }, id: function () { return S.plotId; } };
   C.LIST.forEach(function (c) { S.sel[c.id] = true; S.status[c.id] = 'idle'; });
   var staff = function () { return S.user && (S.user.role === 'admin' || S.user.role === 'staff'); };
 
@@ -15,23 +16,24 @@
   }).catch(function (e) { if (e && e.message !== 'no session') { $('.boot span').textContent = e.message; setTimeout(function () { IA.store.del(IA.cfg.sessionKey); location.replace('login.html'); }, 2500); } });
   function roleName(r) { return r === 'admin' ? t('مدير', 'Admin') : r === 'staff' ? t('مختص', 'Specialist') : t('مكتب', 'Office'); }
   $('#out').addEventListener('click', function () { IA.logout(); });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
 
   /* ================================================================ views */
-  var VIEWS = ['check', 'plots', 'sats', 'lab', 'field', 'wells', 'users'];
+  var VIEWS = ['check', 'plots', 'img', 'sats', 'lab', 'field', 'wells', 'users'];
   function go(v) {
     if (VIEWS.indexOf(v) < 0 || (v === 'users' && !(S.user && S.user.role === 'admin'))) v = 'check';
     VIEWS.forEach(function (k) { var el = $('#v-' + k); if (el) el.hidden = k !== v; });
     $$('#tabs button,#mtabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); });
     if (history.replaceState) history.replaceState(null, '', '#' + v);
     if (v === 'check' && map) setTimeout(function () { map.invalidateSize(); }, 60);
-    if (v === 'plots') loadPlots(); if (v === 'sats') renderSats(); if (v === 'lab') renderLab(); if (v === 'field') renderField(); if (v === 'wells') renderWells(); if (v === 'users') renderUsers();
+    if (v === 'plots') loadPlots(); if (v === 'img' && window.IMGLAB) window.IMGLAB.render(); if (v === 'sats') renderSats(); if (v === 'lab') renderLab(); if (v === 'field') renderField(); if (v === 'wells') renderWells(); if (v === 'users') renderUsers();
   }
   $$('#tabs button,#mtabs button').forEach(function (b) { b.addEventListener('click', function () { go(b.dataset.v); }); });
   document.addEventListener('ia:lang', function () { renderChecks(); renderResults(); var v = location.hash.slice(1); if (v && v !== 'check') go(v); if (S.user) $('#who').textContent = (S.user.name || S.user.username) + ' · ' + roleName(S.user.role); });
 
   /* ================================================================ map */
   var map, base = {}, baseKey = 'sat', poly, vtx = [], circle, svcLayer, wbLayer;
-  var LBL = null, lblOn = true;
+  var LBL = null, lblOn = false, ADM = null, admOn = true;
   function initMap() {
     map = L.map('map', { zoomControl: true, attributionControl: true }).setView([33.31, 44.37], 11); map.attributionControl.setPrefix(false);
     var A = 'Esri, Vantor, Earthstar Geographics', K = IA.cfg.esriKey, tk = K ? '?token=' + encodeURIComponent(K) : '', ST = 'https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/';
@@ -40,9 +42,11 @@
       K ? L.tileLayer(ST + 'imagery/labels/static/tile/{z}/{y}/{x}' + tk, { tileSize: 512, zoomOffset: -1, maxZoom: 20 }) : L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 })]);
     base.street = K ? L.tileLayer(ST + 'streets/static/tile/{z}/{y}/{x}' + tk, { tileSize: 512, zoomOffset: -1, maxZoom: 20, attribution: 'Esri' }) : L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri' });
     map.attributionControl.addAttribution('© OpenStreetMap contributors (ODbL) · Copernicus · USGS · NASA');
-    base.sat.addTo(map); LBL = base.sat.getLayers()[1];
+    base.sat.addTo(map); LBL = base.sat.getLayers()[1]; base.sat.removeLayer(LBL);
+    ADM = FD.admLayer(map).addTo(map);
     svcLayer = L.layerGroup().addTo(map);
     map.on('click', onMapClick);
+    window.APP.map = map; RL.init(map, function () { return S.ring; }, hint);
   }
   $('#bBase').addEventListener('click', function () { if (arLayer) { map.removeLayer(arLayer); arLayer = null; } map.removeLayer(base[baseKey]); baseKey = baseKey === 'sat' ? 'street' : 'sat'; base[baseKey].addTo(map); if (wbLayer) wbLayer.bringToFront(); });
   function hint(s) { var h = $('#hint'); h.hidden = !s; h.textContent = s || ''; }
@@ -50,11 +54,13 @@
   /* ================================================================ plot drawing */
   function setDraw(on) { S.drawing = on; $('#bDraw').textContent = on ? t('إنهاء الرسم', 'Finish drawing') : t('ارسم على الخريطة', 'Draw on the map'); $('#bDraw').classList.toggle('accent', on); $('#bDraw').classList.toggle('primary', !on); map.getContainer().style.cursor = on ? 'crosshair' : ''; hint(on ? t('انقر على زوايا القطعة بالترتيب، ثم اضغط «إنهاء الرسم».', 'Click the plot corners in order, then press «Finish drawing».') : ''); }
   $('#bDraw').addEventListener('click', function () { if (S.drawing) { setDraw(false); if (S.ring.length && S.ring.length < 3) IA.toast(t('القطعة تحتاج ثلاث زوايا على الأقل.', 'A plot needs at least three corners.'), 'bad'); } else { S.addPoi = false; setDraw(true); } });
-  $('#bUndo').addEventListener('click', function () { S.ring.pop(); plotChanged(); });
-  $('#bClear').addEventListener('click', function () { S.ring = []; S.plotId = ''; S.reportId = ''; S.results = {}; C.LIST.forEach(function (c) { S.status[c.id] = 'idle'; }); plotChanged(); renderChecks(); renderResults(); svcLayer.clearLayers(); });
+  $('#bUndo').addEventListener('click', function () { S.ring.pop(); S.sigma = 0; plotChanged(); });
+  $('#bClear').addEventListener('click', function () { S.ring = []; S.sigma = 0; RL.reset(); S.plotId = ''; S.reportId = ''; S.results = {}; C.LIST.forEach(function (c) { S.status[c.id] = 'idle'; }); plotChanged(); renderChecks(); renderResults(); svcLayer.clearLayers(); });
   $('#bCoords').addEventListener('click', function () {
-    var pts = G.parseCoords($('#pCoords').value); if (pts.length < 3) return IA.toast(t('أدخل ثلاث زوايا على الأقل بصيغة: خط العرض، خط الطول.', 'Enter at least three corners as: latitude, longitude.'), 'bad');
-    S.ring = pts; plotChanged(true);
+    var r = FD.parse($('#pCoords').value, +$('#pZone').value), pts = r.pts; if (pts.length < 3) return IA.toast(t('أدخل ثلاث زوايا على الأقل، كل زاوية في سطر.', 'Enter at least three corners, one per line.'), 'bad');
+    if (pts.some(function (p) { return p[0] < 28 || p[0] > 38.5 || p[1] < 38 || p[1] > 49.5; })) IA.toast(t('بعض النقاط خارج العراق؛ تأكد من ترتيب الأرقام ومنطقة UTM.', 'Some points are outside Iraq; check the number order and the UTM zone.'), 'bad');
+    S.ring = pts; S.sigma = 0; plotChanged(true);
+    IA.toast(t('قُرئت ', 'Read ') + pts.length + t(' زوايا بصيغة ', ' corners as ') + ({ dd: t('درجات عشرية', 'decimal degrees'), dms: t('درجات ودقائق وثوانٍ', 'degrees-minutes-seconds'), utm: 'UTM ' + r.zone + 'N' }[r.kind] || '') + '.', 'ok');
   });
   $('#bPlace').addEventListener('click', findPlace); $('#qPlace').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); findPlace(); } });
   function findPlace() {
@@ -64,27 +70,74 @@
       .catch(function (e) { IA.toast(e.message, 'bad'); });
   }
   function onMapClick(e) {
+    if (RL.onClick(e)) return;
     if (S.addPoi) return addPoiAt(e.latlng);
     if (!S.drawing) return;
-    S.ring.push([e.latlng.lat, e.latlng.lng]); plotChanged();
+    S.ring.push([e.latlng.lat, e.latlng.lng]); S.sigma = 0; plotChanged();
   }
   function plotChanged(fit) {
     if (poly) map.removeLayer(poly); vtx.forEach(function (v) { map.removeLayer(v); }); vtx = [];
     if (S.ring.length >= 2) poly = L.polygon(S.ring, { color: '#fff', weight: 2.5, fillColor: '#E07A3F', fillOpacity: 0.28 }).addTo(map); else poly = null;
     S.ring.forEach(function (p, i) {
       var mk = L.marker(p, { draggable: true, icon: L.divIcon({ className: '', html: '<div class="vx"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }) }).addTo(map);
-      mk.on('drag', function (ev) { S.ring[i] = [ev.latlng.lat, ev.latlng.lng]; if (poly) poly.setLatLngs(S.ring); stats(); });
+      mk.on('drag', function (ev) { S.ring[i] = [ev.latlng.lat, ev.latlng.lng]; S.sigma = 0; if (poly) poly.setLatLngs(S.ring); stats(); });
       mk.on('dragend', function () { plotChanged(); });
       vtx.push(mk);
     });
     stats(); drawCircle();
     if (fit && S.ring.length >= 3) map.fitBounds(L.latLngBounds(S.ring).pad(0.6));
   }
+  var admT = null;
   function stats() {
-    var ok = S.ring.length >= 3, a = ok ? G.area(S.ring) : 0;
-    $('#sArea').textContent = ok ? F(a, 0) : '—'; $('#sDunam').textContent = ok ? F(a / 2500, 2) : '—'; $('#sPer').textContent = ok ? F(G.perimeter(S.ring), 0) : '—';
-    var c = ok ? G.centroid(S.ring) : null; $('#sCen').textContent = c ? c[0].toFixed(6) + ', ' + c[1].toFixed(6) : '';
+    var ok = S.ring.length >= 3, d = ok ? FD.dims(S.ring) : null, a = ok ? d.area : 0;
+    $('#sArea').textContent = ok ? F(a, a < 1000 ? 1 : 0) : '—'; $('#sDunam').textContent = ok ? F(a / 2500, 3) : '—'; $('#sPer').textContent = ok ? F(d.perimeter, 1) : '—';
+    $('#sLen').textContent = ok && d.len ? F(d.len, 2) : '—'; $('#sWid').textContent = ok && d.wid ? F(d.wid, 2) : '—';
+    $('#sSig').textContent = ok && S.sigma ? '± ' + F(FD.areaSigma(S.ring, S.sigma) * 1.96, 0) : '—';
+    $('#sSig').title = t('فاصل ثقة 95 % من دقة GPS عند كل زاوية', '95 % interval from the GPS accuracy at each corner');
+    var c = ok ? G.centroid(S.ring) : null; $('#sCen').innerHTML = c ? esc(c[0].toFixed(6) + ', ' + c[1].toFixed(6)) + ' · ' + esc(FD.dmsText(c[0], 'N', 'S') + ' ' + FD.dmsText(c[1], 'E', 'W')) + ' · UTM ' + esc(FD.utmText(c)) : '';
+    $('#sidesBox').hidden = !ok;
+    if (ok) {
+      $('#sides').innerHTML = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + t('الزاوية', 'Corner') + '</th><th>' + t('الإحداثيات (درجات · UTM)', 'Coordinates (degrees · UTM)') + '</th><th>' + t('الضلع التالي (م)', 'Next side (m)') + '</th><th>' + t('الزاوية الداخلية', 'Interior angle') + '</th></tr></thead><tbody>' +
+        S.ring.map(function (p, i) { return '<tr><td class="num">' + (i + 1) + '</td><td class="ltr num small" style="white-space:nowrap">' + p[0].toFixed(7) + ', ' + p[1].toFixed(7) + '<br><span class="mute">' + (function (u) { return 'E ' + u.e.toFixed(1) + ' · N ' + u.n.toFixed(1); })(FD.toUTM(p[0], p[1])) + '</span></td><td class="num" style="white-space:nowrap">' + (i + 1) + '→' + ((i + 1) % S.ring.length + 1) + ': ' + F(d.sides[i], 2) + '</td><td class="num">' + F(d.angles[i], 1) + '°</td></tr>'; }).join('') + '</tbody></table></div>' +
+        (d.rect ? '<p class="small mute" style="margin:6px 0 0">' + t('أصغر مستطيل يحيط بالقطعة: ', 'Smallest rectangle around the plot: ') + F(d.rect.L, 2) + ' × ' + F(d.rect.W, 2) + t(' م، واتجاه ضلعه الطويل ', ' m, long side bearing ') + F(d.rect.az, 0) + t('° عن الشمال.', '° from north.') + (S.ring.length === 4 ? ' ' + t('الطول والعرض أعلاه = معدل كل ضلعين متقابلين.', 'Length and width above = the average of each pair of opposite sides.') : '') + '</p>' : '');
+    }
+    clearTimeout(admT); if (!c) { $('#sAdm').textContent = ''; return; }
+    admT = setTimeout(function () {
+      FD.whereIs(c[0], c[1]).then(function (w) {
+        if (!w) { $('#sAdm').textContent = t('خارج حدود العراق الإدارية.', 'Outside the administrative borders of Iraq.'); return; }
+        $('#sAdm').innerHTML = '<b>' + t('الموقع الإداري: ', 'Administrative location: ') + '</b>' + t('محافظة ', 'Governorate: ') + esc(w.gov) + ' · ' + t('قضاء ', 'District: ') + esc(t(w.district, w.districtEn)) + ' <span class="mute small">(' + t('حدود الجهاز المركزي للإحصاء وأوتشا', 'Central Statistics Office & OCHA boundaries') + ')</span><span id="sAdmOsm"></span>';
+        FD.osmUnits(c[0], c[1]).then(function (u) { var el = $('#sAdmOsm'); if (el && u.length) el.innerHTML = '<br>' + t('في OpenStreetMap: ', 'In OpenStreetMap: ') + u.map(function (x) { return esc(x.name); }).join(' ← '); });
+      });
+    }, 600);
   }
+  /* ---------------------------------------------------------------- exports */
+  $$('[data-exp]').forEach(function (b) { b.addEventListener('click', function () { if (S.ring.length < 3) return; var nm = ($('#pName').value.trim() || 'plot').replace(/[^\w\u0600-\u06FF .-]/g, '_'), k = b.dataset.exp;
+    if (k === 'csv') FD.download(nm + '.csv', FD.exportCSV(S.ring, nm), 'text/csv'); else if (k === 'kml') FD.download(nm + '.kml', FD.exportKML(S.ring, nm), 'application/vnd.google-earth.kml+xml'); else FD.download(nm + '.geojson', FD.exportGeoJSON(S.ring, nm), 'application/geo+json'); }); });
+  /* ---------------------------------------------------------------- my location and measuring by walking */
+  $('#bMe').addEventListener('click', function () { var on = FD.locate(map); this.classList.toggle('primary', !!on); });
+  var wMode = 'corner';
+  $('#bWalk').addEventListener('click', function () { var b = $('#walkBox'); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ block: 'nearest' }); });
+  $$('#walkMode [data-wm]').forEach(function (b) { b.addEventListener('click', function () { if (FD.walk.active()) return; wMode = b.dataset.wm; $$('#walkMode [data-wm]').forEach(function (x) { x.classList.toggle('on', x === b); }); $('#walkHoldF').hidden = wMode !== 'corner'; }); });
+  function walkBtns(on) { $('#walkStart').hidden = on; $('#walkFix').hidden = !on || wMode !== 'corner'; $('#walkUndo').hidden = $('#walkEnd').hidden = $('#walkCancel').hidden = !on; }
+  $('#walkStart').addEventListener('click', function () {
+    if (S.drawing) setDraw(false);
+    FD.walk.start(map, wMode, { maxAcc: +$('#walkAcc').value || 10, hold: +$('#walkHold').value || 30 }, {
+      msg: function (m) { $('#walkMsg').textContent = m; },
+      acc: function (a, good) { var p = $('#walkAccP'); p.className = 'pill ' + (good ? (a <= 5 ? 'ok' : 'warn') : 'bad'); p.textContent = 'GPS ± ' + F(a, 1) + t(' م', ' m'); },
+      count: function (n, ar) { $('#walkCnt').textContent = n + t(' نقاط', ' points') + (ar ? ' · ' + F(ar, 0) + t(' م²', ' m²') : ''); }
+    });
+    walkBtns(true);
+  });
+  $('#walkFix').addEventListener('click', function () { FD.walk.fixCorner(); });
+  $('#walkUndo').addEventListener('click', function () { FD.walk.undo(); });
+  $('#walkCancel').addEventListener('click', function () { FD.walk.cancel(); walkBtns(false); $('#walkMsg').textContent = ''; $('#walkCnt').textContent = ''; });
+  $('#walkEnd').addEventListener('click', function () {
+    var r = FD.walk.finish(); walkBtns(false); if (!r) return;
+    if (r.ring.length < 3) { $('#walkMsg').textContent = t('سُجّلت أقل من 3 نقاط؛ أعد القياس.', 'Fewer than 3 points were recorded; measure again.'); return; }
+    S.ring = r.ring; S.sigma = r.sigma; plotChanged(true);
+    var d = FD.dims(S.ring), sa = FD.areaSigma(S.ring, r.sigma) * 1.96;
+    $('#walkMsg').innerHTML = t('المساحة ', 'Area ') + '<b class="num">' + F(d.area, 0) + ' ± ' + F(sa, 0) + t(' م²</b> (95 %). ', ' m²</b> (95 %). ') + (sa / d.area > 0.1 ? '<b>' + t('هامش الخطأ أكبر من 10 % من المساحة: القياس بالهاتف لا يكفي لهذه القطعة؛ استعمل شريط القياس أو جهاز GNSS.', 'The margin is over 10 % of the area: phone measurement is not enough for this plot; use a tape or a GNSS receiver.') + '</b>' : t('يمكنك تحريك الزوايا على الخريطة لتصحيحها.', 'You can drag the corners on the map to correct them.'));
+  });
   function drawCircle() { if (circle) map.removeLayer(circle); circle = null; if (S.ring.length < 3) return; circle = L.circle(G.centroid(S.ring), { radius: S.radius * 1000, color: '#E07A3F', weight: 1.5, dashArray: '6 7', fill: false, interactive: false }).addTo(map); }
   $$('#radius .chip').forEach(function (b) { b.addEventListener('click', function () { S.radius = +b.dataset.r; $('#rCustom').value = ''; $$('#radius .chip').forEach(function (x) { x.classList.toggle('on', x === b); }); drawCircle(); }); });
   $('#rCustom').addEventListener('change', function () { var v = +this.value; if (v >= 0.5 && v <= 20) { S.radius = v; $$('#radius .chip').forEach(function (x) { x.classList.remove('on'); }); drawCircle(); } });
@@ -254,7 +307,7 @@
   /* ---------------------------------------------------------------- hazard map layers */
   var OV = {}, ovOn = {};
   function ovDefs() {
-    var d = [['labels', t('أسماء الأماكن والحدود الإدارية', 'Place names and administrative borders')], ['glofas', t('فيضان نهري كل 100 سنة', '100-year river flood')]];
+    var d = [['adm', t('الحدود الإدارية الرسمية (محافظة وقضاء)', 'Official administrative borders (governorate, district)')], ['labels', t('أسماء الأماكن من Esri', 'Place names from Esri')], ['glofas', t('فيضان نهري كل 100 سنة', '100-year river flood')]];
     Object.keys(S.results).forEach(function (k) { var r = S.results[k]; if (r && r.data && r.data.overlay) d.push(['res:' + k, t(r.data.overlay.name[0], r.data.overlay.name[1])]); if (r && r.data && r.data.overlay2) d.push(['res2:' + k, t(r.data.overlay2.name[0], r.data.overlay2.name[1])]); });
     return d;
   }
@@ -268,6 +321,7 @@
     return null;
   }
   function setOverlay(key, on) {
+    if (key === 'adm') { admOn = on; if (on) ADM.addTo(map); else map.removeLayer(ADM); renderLayers(); return; }
     if (key === 'labels') { lblOn = on; if (LBL) { if (on) base.sat.addLayer(LBL); else base.sat.removeLayer(LBL); } renderLayers(); return; }
     if (OV[key]) { map.removeLayer(OV[key]); delete OV[key]; }
     ovOn[key] = on;
@@ -276,7 +330,7 @@
   }
   function renderLayers() {
     var box = $('#layersBox'); if (!box) return;
-    box.innerHTML = '<b style="font-size:14px">' + t('طبقات الخريطة', 'Map layers') + '</b>' + ovDefs().map(function (d) { return '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" data-lk="' + d[0] + '"' + ((d[0] === 'labels' ? lblOn : ovOn[d[0]]) ? ' checked' : '') + '> ' + esc(d[1]) + '</label>'; }).join('') + '<span class="small mute">' + t('شغّل الفحوصات لتظهر طبقاتها هنا.', 'Run the checks to add their layers here.') + '</span>';
+    box.innerHTML = '<b style="font-size:14px">' + t('طبقات الخريطة', 'Map layers') + '</b>' + ovDefs().map(function (d) { return '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" data-lk="' + d[0] + '"' + ((d[0] === 'labels' ? lblOn : d[0] === 'adm' ? admOn : ovOn[d[0]]) ? ' checked' : '') + '> ' + esc(d[1]) + '</label>'; }).join('') + '<span class="small mute">' + t('شغّل الفحوصات لتظهر طبقاتها هنا.', 'Run the checks to add their layers here.') + '</span>';
     $$('[data-lk]', box).forEach(function (c) { c.onchange = function () { setOverlay(c.dataset.lk, c.checked); }; });
   }
   $('#bLayers').addEventListener('click', function () { var b = $('#layersBox'); b.hidden = !b.hidden; renderLayers(); });
@@ -351,7 +405,7 @@
   }
   function openPlot(p) {
     IA.api('monitor.seen', { plotId: p.id }).catch(function () {});
-    S.plotId = p.id; S.ring = JSON.parse(p.ring); $('#pName').value = p.name; S.radius = +p.radiusKm || 5; S.results = {}; S.reportId = p.reportId || '';
+    S.plotId = p.id; S.ring = JSON.parse(p.ring); S.sigma = 0; RL.reset(); $('#pName').value = p.name; S.radius = +p.radiusKm || 5; S.results = {}; S.reportId = p.reportId || '';
     C.LIST.forEach(function (c) { S.status[c.id] = 'idle'; });
     $$('#radius .chip').forEach(function (x) { x.classList.toggle('on', +x.dataset.r === S.radius); });
     go('check'); plotChanged(true);

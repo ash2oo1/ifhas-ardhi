@@ -7,6 +7,10 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#072A20">
 <link rel="icon" href="assets/img/mark.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/img/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="assets/css/main.css">
 <link rel="stylesheet" href="assets/css/app.css">
@@ -20,6 +24,7 @@
     <nav class="tabs" id="tabs">
       <button data-v="check" class="on" data-en="New check">فحص جديد</button>
       <button data-v="plots" data-en="My plots">قطعي</button>
+      <button data-v="img" data-en="Image analysis">تحليل الصور</button>
       <button data-v="sats" data-en="Satellites">الأقمار الصناعية</button>
       <button data-v="lab" data-en="Lab analysis">التحليل المختبري</button>
       <button data-v="field" data-en="Field requests">الطلبات الميدانية</button>
@@ -37,12 +42,21 @@
         <label class="f"><span data-en="Plot name or number">اسم القطعة أو رقمها</span><input class="in" id="pName" data-en-ph="e.g. Plot 14, Nahrawan" placeholder="مثال: قطعة 14، النهروان"></label>
         <div class="row-btns">
           <button class="btn primary sm" id="bDraw" data-en="Draw on the map">ارسم على الخريطة</button>
+          <button class="btn accent sm" id="bWalk" data-en="Measure by walking">قِس بالمشي</button>
           <button class="btn sm" id="bUndo" data-en="Undo point">تراجع عن نقطة</button>
           <button class="btn sm" id="bClear" data-en="Clear">مسح</button>
         </div>
-        <details class="more"><summary data-en="Type the corner coordinates">أدخل إحداثيات الزوايا</summary>
-          <label class="f"><span data-en="One corner per line: latitude, longitude (decimal degrees)">زاوية في كل سطر: خط العرض، خط الطول (بالدرجات العشرية)</span><textarea class="in ltr" id="pCoords" placeholder="33.3152, 44.3661&#10;33.3155, 44.3668&#10;33.3149, 44.3671"></textarea></label>
-          <button class="btn sm" id="bCoords" data-en="Use these corners">استخدم هذه الزوايا</button>
+        <div class="walk" id="walkBox" hidden>
+          <div class="chips" id="walkMode"><button class="chip on" data-wm="corner" data-en="Stand at each corner (more accurate)">قف عند كل زاوية (أدق)</button><button class="chip" data-wm="track" data-en="Walk the boundary continuously">امشِ على الحدود باستمرار</button></div>
+          <div class="grid2"><label class="f"><span data-en="Reject readings worse than (m)">ارفض القراءات الأسوأ من (م)</span><input class="in num ltr" id="walkAcc" type="number" min="2" max="50" value="10"></label><label class="f" id="walkHoldF"><span data-en="Seconds at each corner">ثوانٍ عند كل زاوية</span><input class="in num ltr" id="walkHold" type="number" min="5" max="180" value="30"></label></div>
+          <div class="walk-live"><span class="pill idle" id="walkAccP" data-en="GPS: waiting">GPS: بانتظار الإشارة</span><span class="num" id="walkCnt"></span></div>
+          <p class="small" id="walkMsg" style="margin:0"></p>
+          <div class="row-btns"><button class="btn primary sm" id="walkStart" data-en="Start">ابدأ</button><button class="btn sm" id="walkFix" hidden data-en="Fix corner">ثبّت الزاوية</button><button class="btn sm" id="walkUndo" hidden data-en="Undo">تراجع</button><button class="btn accent sm" id="walkEnd" hidden data-en="Finish">إنهاء</button><button class="btn sm" id="walkCancel" hidden data-en="Cancel">إلغاء</button></div>
+          <p class="small mute" style="margin:0" data-en="Phone GPS is usually off by a few metres, more between buildings and trees. Stand in the open, wait for a good reading, and check one side with a tape.">خطأ GPS الهاتف عادةً بضعة أمتار، ويزيد بين المباني والأشجار. قف في مكان مكشوف، وانتظر قراءة جيدة، وتحقق من ضلع واحد بشريط القياس.</p>
+        </div>
+        <details class="more" id="coordsBox"><summary data-en="Type the corner coordinates">أدخل إحداثيات الزوايا</summary>
+          <label class="f"><span data-en="One corner per line, in any of these forms: 33.3152, 44.3661 · 33°18'54.7&quot;N 44°21'58&quot;E · UTM: 38S 440994 3686410 (or Easting Northing with the zone below)">زاوية في كل سطر بأي صيغة: 33.3152, 44.3661 · ‎33°18'54.7"N 44°21'58"E‎ · UTM: ‎38S 440994 3686410‎ (أو شرقي شمالي مع المنطقة أدناه)</span><textarea class="in ltr" id="pCoords" placeholder="33.3152, 44.3661&#10;33.3155, 44.3668&#10;33.3149, 44.3671&#10;33.3146, 44.3664"></textarea></label>
+          <div class="row-btns"><label class="small" style="display:flex;gap:6px;align-items:center"><span data-en="UTM zone">منطقة UTM</span><select class="in" id="pZone" style="height:36px;width:auto"><option>37</option><option selected>38</option><option>39</option></select></label><button class="btn sm" id="bCoords" data-en="Use these corners">استخدم هذه الزوايا</button></div>
         </details>
         <details class="more"><summary data-en="Find a place">ابحث عن مكان</summary>
           <div style="display:flex;gap:8px"><input class="in" id="qPlace" data-en-ph="Town, district or landmark" placeholder="مدينة أو حي أو معلم"><button class="btn sm" id="bPlace" style="height:46px" data-en="Go">اذهب</button></div>
@@ -51,8 +65,19 @@
           <div><b class="num" id="sArea">—</b><span data-en="area (m²)">المساحة (م²)</span></div>
           <div><b class="num" id="sDunam">—</b><span data-en="dunams (2,500 m²)">دونم (2500 م²)</span></div>
           <div><b class="num" id="sPer">—</b><span data-en="perimeter (m)">المحيط (م)</span></div>
+          <div><b class="num" id="sLen">—</b><span data-en="length (m)">الطول (م)</span></div>
+          <div><b class="num" id="sWid">—</b><span data-en="width (m)">العرض (م)</span></div>
+          <div><b class="num" id="sSig">—</b><span data-en="area uncertainty (m²)">هامش خطأ المساحة (م²)</span></div>
         </div>
+        <div class="small" id="sAdm"></div>
         <div class="small mute ltr" id="sCen"></div>
+        <details class="more" id="sidesBox" hidden><summary data-en="Sides, angles and coordinates">الأضلاع والزوايا والإحداثيات</summary><div id="sides"></div>
+          <div class="row-btns" style="margin-top:8px"><button class="btn sm" data-exp="csv" data-en="Coordinates (CSV)">الإحداثيات (CSV)</button><button class="btn sm" data-exp="kml" data-en="Google Earth (KML)">Google Earth (KML)</button><button class="btn sm" data-exp="geojson" data-en="GIS (GeoJSON)">GIS (GeoJSON)</button></div></details>
+      </div>
+
+      <div class="stepbox">
+        <h2><i>⛰</i><span data-en="Elevation and relief">الارتفاع والتضاريس</span></h2>
+        <div id="reliefBox"></div>
       </div>
 
       <div class="stepbox">
@@ -83,12 +108,13 @@
     </section>
     <section class="mapbox">
       <div id="map"></div>
-      <div class="map-tools"><button class="btn sm" id="bBase" data-en="Map view">عرض الخريطة</button><button class="btn sm" id="bLayers" data-en="Map layers">طبقات الخريطة</button><div class="card" id="layersBox" hidden style="padding:12px;display:grid;gap:6px;min-width:220px;max-width:280px;box-shadow:var(--shadow)"></div><button class="btn sm" id="bAddPoi" hidden data-en="Add a place seen on the image">أضف منشأة من الصورة</button></div>
+      <div class="map-tools"><button class="btn sm" id="bMe" data-en="My location">موقعي</button><button class="btn sm" id="bBase" data-en="Map view">عرض الخريطة</button><button class="btn sm" id="bLayers" data-en="Map layers">طبقات الخريطة</button><div class="card" id="layersBox" hidden style="padding:12px;display:grid;gap:6px;min-width:220px;max-width:280px;box-shadow:var(--shadow)"></div><button class="btn sm" id="bAddPoi" hidden data-en="Add a place seen on the image">أضف منشأة من الصورة</button></div>
       <div class="map-hint" id="hint" hidden></div>
     </section>
   </main>
 
   <main class="view" id="v-plots" hidden><div class="page"><h1 data-en="My plots">قطعي</h1><p class="lead" data-en="Plots and reports saved to your account.">القطع والتقارير المحفوظة في حسابك.</p><div class="list" id="plotList"></div></div></main>
+  <main class="view" id="v-img" hidden><div class="page wide" id="imgPage"></div></main>
   <main class="view" id="v-sats" hidden><div class="page wide" id="satsPage"></div></main>
   <main class="view" id="v-lab" hidden><div class="page" id="labPage"></div></main>
   <main class="view" id="v-field" hidden><div class="page" id="fieldPage"></div></main>
@@ -99,6 +125,7 @@
 <nav class="mtabs" id="mtabs">
   <button data-v="check" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg><span data-en="Check">فحص</span></button>
   <button data-v="plots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 18 8 6l10-1 2 11-9 4z"/></svg><span data-en="Plots">قطعي</span></button>
+  <button data-v="img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="8.5" r="1.5"/></svg><span data-en="Images">الصور</span></button>
   <button data-v="sats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M3 6l4 4M17 14l4 4M7 3 3 7M21 17l-4 4M12 15v3M9 21h6"/></svg><span data-en="Satellites">الأقمار</span></button>
   <button data-v="lab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6M10 3v6L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-10V3"/></svg><span data-en="Lab">المختبر</span></button>
   <button data-v="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg><span data-en="Field">ميداني</span></button>
@@ -109,6 +136,8 @@
 <script src="assets/vendor/leaflet/leaflet.js"></script>
 <script src="assets/js/common.js"></script>
 <script src="assets/js/geo.js"></script>
+<script src="assets/js/field.js"></script>
+<script src="assets/js/tiff.js"></script>
 <script src="assets/js/checks.js"></script>
 <script src="assets/js/hazards.js"></script>
 <script src="assets/js/pmtiles.js"></script>
@@ -116,6 +145,8 @@
 <script src="assets/js/sats.js"></script>
 <script src="assets/js/verdict.js"></script>
 <script src="assets/js/lab.js"></script>
+<script src="assets/js/relief.js"></script>
+<script src="assets/js/imagery.js"></script>
 <script src="assets/js/app.js"></script>
 </body>
 </html>
