@@ -31,7 +31,13 @@
           if (!Z) Z = { w: r.w, h: r.h, z: new Float32Array(r.w * r.h).fill(NaN) };
           if (r.w !== Z.w || r.h !== Z.h) return; for (var i = 0; i < r.data.length; i++) { var v = r.data[i]; if (isNaN(Z.z[i]) && !isNaN(v) && v > -500 && v < 9000) Z.z[i] = v; }
         }); });
-      }); }, Promise.resolve()).then(function () { if (!Z) throw new Error('DEM'); return { w: Z.w, h: Z.h, z: Z.z, b: b, src: 'Copernicus DEM GLO-30', q: 0 }; });
+      }); }, Promise.resolve()).then(function () {
+        if (!Z) throw new Error('DEM');
+        /* the 30 m cells are few over a small area: interpolate bilinearly onto a finer grid so contours and the 3D model are smooth (no new detail is created) */
+        var k = Math.max(1, Math.floor(120 / Math.max(Z.w, Z.h))), w = Z.w * k, h = Z.h * k, z = new Float32Array(w * h);
+        for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) { var v = bil(Z.z, Z.w, Z.h, (x + 0.5) / k - 0.5, (y + 0.5) / k - 0.5); z[y * w + x] = isNaN(v) ? Z.z[Math.min(Z.h - 1, Math.floor(y / k)) * Z.w + Math.min(Z.w - 1, Math.floor(x / k))] : v; }
+        return { w: w, h: h, z: z, b: b, src: 'Copernicus DEM GLO-30', q: 0, cells: Z.w * Z.h };
+      });
     }).catch(function () { /* fallback: 8-bit PNG rescaled to the local range */
       return C._dem(b, n).then(function (L0) { return { w: L0.w, h: L0.h, z: L0.z, b: b, src: 'Copernicus DEM GLO-30', q: (L0.hi - L0.lo) / 255 }; });
     });
@@ -77,7 +83,7 @@
   function out() {
     var s = D.st, o = $('#rlOut'), di = Math.round(s.asp / 45) % 8;
     o.innerHTML = '<div class="kv"><div><span>' + t('الارتفاع داخل القطعة', 'Elevation inside the plot') + '</span><span class="num">' + F(s.min, 1) + ' – ' + F(s.max, 1) + t(' م (المعدل ', ' m (mean ') + F(s.mean, 1) + ')</span></div><div><span>' + t('فرق المنسوب داخل القطعة', 'Height difference inside the plot') + '</span><span class="num">' + F(s.max - s.min, 1) + t(' م', ' m') + '</span></div><div><span>' + t('الميل', 'Slope') + '</span><span class="num">' + t('معدل ', 'mean ') + F(s.slope, 1) + '° · ' + t('أقصى ', 'max ') + F(s.slopeMax, 1) + '°</span></div><div><span>' + t('اتجاه انحدار السطح', 'Surface slopes toward') + '</span><span>' + t(DIR[di], DIRE[di]) + '</span></div><div><span>' + t('المصدر', 'Source') + '</span><span class="ltr small">' + esc(D.src) + (D.q ? ' · ' + t('دقة القراءة ', 'reading step ') + F(D.q, 2) + ' m' : '') + '</span></div></div>' +
-      (D.src.indexOf('Copernicus') === 0 && s.n < 20 ? '<p class="small mute" style="margin:0">' + t('خلية النموذج 30 م تقريبًا، فهو يصف تضاريس المنطقة حول القطعة لا تفاصيلها الصغيرة. لقياس منسوب القطعة نفسها بالسنتيمتر يلزم مسح ميداني أو نموذج من طائرة مسيّرة (ارفعه بالزر أعلاه).', 'The model cell is about 30 m, so it describes the terrain around the plot, not its small details. Centimetre levels of the plot itself need a field survey or a drone model (upload it with the button above).') + '</p>' : '') +
+      (D.src.indexOf('Copernicus') === 0 ? '<p class="small mute" style="margin:0">' + t('خلية النموذج 30 م تقريبًا، فهو يصف تضاريس المنطقة حول القطعة لا تفاصيلها الصغيرة. لقياس منسوب القطعة نفسها بالسنتيمتر يلزم مسح ميداني أو نموذج من طائرة مسيّرة (ارفعه بالزر أعلاه).', 'The model cell is about 30 m, so it describes the terrain around the plot, not its small details. Centimetre levels of the plot itself need a field survey or a drone model (upload it with the button above).') + '</p>' : '') +
       '<div class="row-btns"><button class="btn sm" id="rlCon">' + t('خطوط الكنتور', 'Contour lines') + '</button><button class="btn sm" id="rlPro">' + t('مقطع عرضي', 'Cross-section') + '</button><button class="btn sm" id="rl3d">' + t('مجسم ثلاثي الأبعاد', '3D model') + '</button><label class="btn sm" style="cursor:pointer">' + t('قارن بنموذج آخر', 'Compare with another model') + '<input type="file" id="rlCmp" accept=".tif,.tiff" hidden></label></div><div id="rlView"></div>';
     $('#rlCon').onclick = function () { contours(!cLayer); };
     $('#rlPro').onclick = startProfile;
