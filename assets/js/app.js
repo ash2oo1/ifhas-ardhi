@@ -113,6 +113,41 @@
   /* ---------------------------------------------------------------- exports */
   $$('[data-exp]').forEach(function (b) { b.addEventListener('click', function () { if (S.ring.length < 3) return; var nm = ($('#pName').value.trim() || 'plot').replace(/[^\w\u0600-\u06FF .-]/g, '_'), k = b.dataset.exp;
     if (k === 'csv') FD.download(nm + '.csv', FD.exportCSV(S.ring, nm), 'text/csv'); else if (k === 'kml') FD.download(nm + '.kml', FD.exportKML(S.ring, nm), 'application/vnd.google-earth.kml+xml'); else FD.download(nm + '.geojson', FD.exportGeoJSON(S.ring, nm), 'application/geo+json'); }); });
+  /* ---------------------------------------------------------------- artistic plot map */
+  (function () {
+    var AM = window.ARTMAP, box = $('#artBox'); if (!AM || !box) return;
+    var st = { theme: 'shandal', fmt: 'a4', r: 400, data: null, key: '' };
+    function chips(name, list, cur) { return '<div class="chips" data-art="' + name + '">' + list.map(function (x) { return '<button class="chip' + (x[0] === cur ? ' on' : '') + '" data-v="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>'; }
+    box.innerHTML = '<p class="small mute" style="margin:0">' + t('خريطة للقطعة وما حولها من مبانٍ وطرق ومياه وخضرة، بأسلوب لوحة جاهزة للطباعة أو النشر أو التقرير.', 'A map of the plot and the buildings, roads, water and green around it, styled as a print-ready poster for printing, posting or the report.') + '</p>' +
+      chips('theme', Object.keys(AM.THEMES).map(function (k) { return [k, t(AM.THEMES[k].n[0], AM.THEMES[k].n[1])]; }), st.theme) +
+      chips('r', [[200, t('200 م حولها', '200 m around')], [400, t('400 م', '400 m')], [800, t('800 م', '800 m')], [1500, t('1.5 كم', '1.5 km')]], st.r) +
+      chips('fmt', Object.keys(AM.FORMATS).map(function (k) { return [k, t(AM.FORMATS[k].n[0], AM.FORMATS[k].n[1])]; }), st.fmt) +
+      '<label class="f"><span>' + t('العنوان على الخريطة', 'Title on the map') + '</span><input class="in" id="artTitle" placeholder="' + esc(t('اسم القطعة', 'Plot name')) + '"></label>' +
+      '<div class="row-btns"><button class="btn primary sm" id="artGo">' + t('ارسم الخريطة', 'Draw the map') + '</button><button class="btn sm" id="artPng" hidden>' + t('نزّل الصورة (PNG)', 'Download the image (PNG)') + '</button></div><div id="artOut"></div>';
+    $$('[data-art]', box).forEach(function (grp) { $$('[data-v]', grp).forEach(function (b) { b.addEventListener('click', function () { var k = grp.dataset.art; st[k] = k === 'r' ? +b.dataset.v : b.dataset.v; $$('[data-v]', grp).forEach(function (x) { x.classList.toggle('on', x === b); }); if (st.cv && k === 'theme') paint(); else if (st.cv) go(); }); }); });
+    function go() {
+      if (S.ring.length < 3) return IA.toast(t('حدّد القطعة أولًا.', 'Mark the plot first.'), 'bad');
+      var f = AM.FORMATS[st.fmt], mg = 40 * Math.min(f.w, f.h) / 1000, aspect = (f.w - 2 * mg) / (f.h * 0.8 - mg), b = AM.bbox(S.ring, st.r, aspect), key = JSON.stringify([b.s, b.w, b.n, b.e].map(function (v) { return v.toFixed(5); }));
+      st.b = b; var out = $('#artOut'); $('#artGo').disabled = true;
+      if (st.key !== key) out.innerHTML = '<p class="small"><span class="spin"></span> ' + t('أجلب المباني والطرق من OpenStreetMap… قد يستغرق دقيقة.', 'Fetching buildings and roads from OpenStreetMap… this can take a minute.') + '</p>';
+      (st.key === key ? Promise.resolve(st.data) : AM.fetch(b)).then(function (j) { st.data = j; st.key = key; return AM.ready(); }).then(paint)
+        .catch(function (e) { out.innerHTML = '<p class="small">' + esc(e.message) + '</p>'; }).then(function () { $('#artGo').disabled = false; });
+    }
+    function paint() {
+      var f = AM.FORMATS[st.fmt], cv = st.cv || document.createElement('canvas'); st.cv = cv; cv.width = f.w; cv.height = f.h;
+      var d = FD.dims(S.ring), c = G.centroid(S.ring), u = FD.toUTM(c[0], c[1]);
+      var lines = [AM.dms(c[0], 'N', 'S') + '   ' + AM.dms(c[1], 'E', 'W'), 'UTM ' + u.zone + 'N  ' + u.e.toFixed(0) + ' E  ' + u.n.toFixed(0) + ' N', F(d.area, 0) + ' m\u00B2' + (d.len ? '  \u00B7  ' + d.len.toFixed(1) + ' \u00D7 ' + d.wid.toFixed(1) + ' m' : '')];
+      FD.whereIs(c[0], c[1]).catch(function () { return null; }).then(function (w) {
+        var info = AM.draw(cv, st.data, { theme: st.theme, format: st.fmt, bbox: st.b, ring: S.ring, area: d.area, title: $('#artTitle').value.trim() || $('#pName').value.trim() || t('موقع القطعة', 'Plot location'), subtitle: w ? t('محافظة ', 'Governorate: ') + w.gov + ' · ' + t('قضاء ', 'District: ') + t(w.district, w.districtEn) : '', lines: lines });
+        cv.style.width = '100%'; cv.style.borderRadius = '10px'; cv.style.display = 'block';
+        var out = $('#artOut'); out.innerHTML = ''; out.appendChild(cv);
+        out.insertAdjacentHTML('beforeend', '<p class="small mute" style="margin:6px 0 0">' + F(info.buildings, 0) + t(' مبنى · ', ' buildings · ') + F(info.roads, 0) + t(' طريق · ', ' roads · ') + F(info.water, 0) + t(' عنصر مائي · ', ' water features · ') + f.w + '×' + f.h + ' px. ' + t('المباني الناقصة في OpenStreetMap لا تظهر.', 'Buildings missing from OpenStreetMap do not appear.') + '</p>');
+        $('#artPng').hidden = false;
+      });
+    }
+    $('#artGo').addEventListener('click', go);
+    $('#artPng').addEventListener('click', function () { if (!st.cv) return; st.cv.toBlob(function (bl) { var a = document.createElement('a'), u2 = URL.createObjectURL(bl); a.href = u2; a.download = (($('#artTitle').value.trim() || $('#pName').value.trim() || 'plot').replace(/[^\w\u0600-\u06FF .-]/g, '_')) + '_' + st.theme + '_' + st.fmt + '.png'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(u2); a.remove(); }, 800); }, 'image/png'); });
+  })();
   /* ---------------------------------------------------------------- my location and measuring by walking */
   $('#bMe').addEventListener('click', function () { var on = FD.locate(map); this.classList.toggle('primary', !!on); });
   var wMode = 'corner';

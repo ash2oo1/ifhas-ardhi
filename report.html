@@ -48,6 +48,7 @@ h1.title{margin:0;font-size:26px;line-height:1.25}
 <script src="assets/js/hazards.js"></script>
 <script src="assets/js/more.js"></script>
 <script src="assets/js/verdict.js"></script>
+<script src="assets/js/artmap.js"></script>
 <script>
 {
   const t = IA.t, esc = IA.esc, F = IA.fmt, C = window.CHECKS, q = new URLSearchParams(location.search);
@@ -81,6 +82,7 @@ h1.title{margin:0;font-size:26px;line-height:1.25}
       ${C.verdictHtml(C.verdict(R.results || {}, +p.area))}
       <p style="font-size:12px;color:#5c6b65;margin:-6px 0 14px">${t('الدرجة من 100 محسوبة من الفحوصات المنفذة فقط، ولكل فحص وزنه: ', 'The score out of 100 is computed from the checks performed only, each by its weight: ')}${order.filter(id => C.weight(id)).map(id => esc(C.name(id)) + ' ' + C.weight(id) + ' %').join(' · ')}</p>
       ${order.map(id => { const r = R.results[id], lv = LV[r.level] || LV.info, cf = CONF[r.conf] || CONF.global; return `<section class="sec"><h2><span>${esc(C.name(id))}</span><span class="pill ${r.level}">${t(lv[0], lv[1])}${r.score != null ? ' · ' + r.score : ''}</span></h2><div class="b"><p>${esc(r.summary)}</p>${(r.rows || []).length ? '<div class="kv">' + r.rows.map(x => `<div><span>${esc(x[0])}</span><span>${/[\u0600-\u06FF]/.test(String(x[1])) ? esc(x[1]) : '<bdi dir="ltr">' + esc(x[1]) + '</bdi>'}</span></div>`).join('') + '</div>' : ''}${id === 'services' && r.items ? `<p class="small mute">${t('منشآت متحقق منها: ', 'Verified places: ')}${r.items.filter(a => a[5] === 'sat' || a[5] === 'field').length} ${t('من ', 'of ')}${r.items.filter(a => a[5] !== 'absent').length}</p>` : ''}${r.note ? `<p class="small mute">${esc(r.note)}</p>` : ''}<div class="src">${t(cf[0], cf[1])} · <span class="ltr">${esc(r.src || '')}</span>${r.at ? ' · ' + esc(String(r.at).slice(0, 10)) : ''}</div></div></section>`; }).join('')}
+      <div id="artmap"></div>
       <div id="visit"></div>
       <div id="arch"></div>
       ${R.notes ? `<section class="sec"><h2>${t('ملاحظات المختص', 'Specialist notes')}</h2><div class="b"><p style="white-space:pre-line">${esc(R.notes)}</p></div></section>` : ''}
@@ -101,7 +103,18 @@ h1.title{margin:0;font-size:26px;line-height:1.25}
     }).catch(() => {});
     if (verify && window.QRCode) { try { new QRCode(document.getElementById('qr'), { text: verify, width: 208, height: 208, correctLevel: QRCode.CorrectLevel.M }); } catch (e) {} }
   }
-  load().then(r => { R = r; render(); }).catch(e => { document.getElementById('sheet').innerHTML = '<p>' + esc(e.message) + '</p>'; });
+  function artmap() {
+    const p = R.plot || {}, ring = typeof p.ring === 'string' ? JSON.parse(p.ring) : p.ring, el = document.getElementById('artmap'); if (!ring || ring.length < 3 || !el || !window.ARTMAP) return;
+    const AM = window.ARTMAP, f = AM.FORMATS.wide, mg = 40 * Math.min(f.w, f.h) / 1000, b = AM.bbox(ring, 350, (f.w - 2 * mg) / (f.h * 0.83 - mg));
+    el.innerHTML = '<section class="sec"><h2>' + t('موقع القطعة وما حولها', 'The plot and its surroundings') + '</h2><div class="b"><p class="small mute"><span class="spin"></span></p></div></section>';
+    AM.fetch(b).then(j => AM.ready().then(() => j)).then(j => {
+      const cv = document.createElement('canvas'); cv.width = f.w; cv.height = f.h;
+      const c = [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
+      AM.draw(cv, j, { theme: 'paper', format: 'wide', bbox: b, ring, area: +p.area, title: p.name || t('موقع القطعة', 'Plot location'), lines: [AM.dms(c[0], 'N', 'S') + '   ' + AM.dms(c[1], 'E', 'W'), (+p.area ? Math.round(+p.area).toLocaleString('en') + ' m\u00B2' : '')] });
+      el.querySelector('.b').innerHTML = '<img src="' + cv.toDataURL('image/jpeg', 0.9) + '" alt="" style="width:100%;border-radius:8px;display:block"><div class="src">© OpenStreetMap contributors (ODbL)</div>';
+    }).catch(() => { el.innerHTML = ''; });
+  }
+  load().then(r => { R = r; render(); artmap(); }).catch(e => { document.getElementById('sheet').innerHTML = '<p>' + esc(e.message) + '</p>'; });
   document.addEventListener('ia:lang', render);
 }
 </script>
