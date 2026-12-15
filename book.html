@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>احجز فحص قطعتك — افحص أرضي</title>
+<meta name="description" content="حدد قطعتك على الخريطة واعرف مساحتها ومحافظتها وقضاءها، ثم احجز فحصها عبر واتساب.">
+<meta name="theme-color" content="#072A20">
+<link rel="icon" href="assets/img/mark.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="assets/css/main.css">
+<link rel="stylesheet" href="assets/css/app.css">
+<style>
+body{background:var(--surface-2,#f4f6f3)}
+.bk-top{background:#072A20;color:#fff}
+.bk-top .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;max-width:1200px;margin:0 auto}
+.bk-top .brand{color:#fff}
+.bk{max-width:1200px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start}
+.bk h1{font-size:24px;margin:0 0 4px}
+#bkMap{height:min(64vh,620px);border-radius:14px;background:#1d2a23}
+.bk-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.bk-res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.bk-res div{background:var(--surface,#fff);border:1px solid var(--line,#dde3de);border-radius:12px;padding:10px;text-align:center}
+.bk-res b{display:block;font:700 18px/1.2 Manrope,sans-serif}
+.bk-res span{font-size:12px;color:var(--ink-3,#5d6b64)}
+.bk-form{display:grid;gap:12px}
+.unit-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.unit-row .in:disabled{background:#e6e9e7;color:#8f9a94;cursor:not-allowed}
+.unit-row .f.off span{color:#9aa49f}
+.svc{display:grid;gap:8px}
+.svc label{display:flex;gap:8px;align-items:center;font-size:14px}
+.err{color:#B23A2E;font-size:13px;min-height:1em}
+.wa-btn{background:#1F8A4C;color:#fff;border:0;height:52px;border-radius:12px;font:700 17px "Plex Arabic",sans-serif;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;width:100%}
+.wa-btn:hover{filter:brightness(1.07)}
+.note{font-size:12.5px;color:var(--ink-3,#5d6b64);line-height:1.7}
+@media(max-width:900px){.bk{grid-template-columns:minmax(0,1fr)}#bkMap{height:52vh}}
+</style>
+</head>
+<body>
+<header class="bk-top"><div class="wrap"><a class="brand" href="index.html"><img src="assets/img/mark.svg" alt="" width="34" height="34"><span><b>افحص أرضي</b><small>نظام شندل للمسح الميداني الجيولوجي</small></span></a><a class="btn ghost-dark sm" href="index.html">الرئيسية</a></div></header>
+
+<main class="bk">
+  <section class="card" style="padding:14px">
+    <h1>حدّد قطعتك</h1>
+    <p class="small mute" style="margin:0 0 10px">انقر على زوايا القطعة على الخريطة بالترتيب (3 زوايا على الأقل)، أو اضغط «موقعي» إن كنت واقفًا فيها. يمكنك سحب الزوايا لتصحيحها.</p>
+    <div id="bkMap"></div>
+    <div class="bk-tools">
+      <button class="btn sm" id="bMe" type="button">موقعي</button>
+      <button class="btn sm" id="bUndo" type="button">تراجع عن زاوية</button>
+      <button class="btn sm" id="bClear" type="button">مسح</button>
+      <form id="fFind" style="display:flex;gap:6px;flex:1;min-width:220px"><input class="in" id="qFind" placeholder="ابحث عن منطقة أو معلم" style="height:38px"><button class="btn sm" type="submit">اذهب</button></form>
+    </div>
+    <div class="bk-res">
+      <div><b id="rArea">—</b><span>المساحة (م²)</span></div>
+      <div><b id="rDun">—</b><span>دونم</span></div>
+      <div><b id="rDim">—</b><span>الطول × العرض (م)</span></div>
+    </div>
+    <p class="small" id="rAdm" style="margin:10px 0 0"></p>
+  </section>
+
+  <section class="card bk-form" style="padding:16px">
+    <h2 style="margin:0;font-size:20px">احجز فحص قطعتك</h2>
+    <label class="f"><span>الاسم الثلاثي</span><input class="in" id="fName" autocomplete="name" placeholder="مثال: علي حسن محمد"></label>
+    <label class="f"><span>رقم الهاتف</span><input class="in ltr" id="fPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="07XX XXX XXXX"></label>
+    <label class="f"><span>المحافظة</span><select class="in" id="fGov"><option value="">— اختر المحافظة —</option></select></label>
+    <div>
+      <div class="unit-row">
+        <label class="f" id="uM"><span>المساحة بالمتر المربع</span><input class="in num ltr" id="fM2" type="number" min="1" step="any" inputmode="decimal" placeholder="مثال: 200"></label>
+        <label class="f" id="uD"><span>أو بالدونم</span><input class="in num ltr" id="fDun" type="number" min="0" step="any" inputmode="decimal" placeholder="مثال: 1.5"></label>
+      </div>
+      <p class="note" id="fConv" style="margin:6px 0 0">اكتب المساحة بإحدى الوحدتين فقط؛ الأخرى تُقفل وتُحسب تلقائيًا. الدونم = 2500 م².</p>
+    </div>
+    <div class="svc"><span class="small" style="font-weight:600">الفحص المطلوب</span>
+      <label><input type="checkbox" name="svc" value="تاريخ الأرض بصور الأقمار الصناعية" checked> تاريخ الأرض بصور الأقمار الصناعية</label>
+      <label><input type="checkbox" name="svc" value="فحص التربة بعينات حقلية"> فحص التربة بعينات حقلية</label>
+      <label><input type="checkbox" name="svc" value="التدقيق القانوني لأصل الأرض"> التدقيق القانوني لأصل الأرض</label>
+    </div>
+    <label class="f"><span>ملاحظات (اختياري)</span><textarea class="in" id="fNote" rows="2" placeholder="مثلًا: أريد البناء عليها، أو الأرض زراعية"></textarea></label>
+    <p class="err" id="fErr"></p>
+    <button class="wa-btn" id="bBook" type="button"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.2.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.7a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3z"/></svg>احجز عبر واتساب</button>
+    <p class="note" style="margin:0">عند الضغط يُفتح واتساب برسالة جاهزة فيها بياناتك وموقع القطعة، ترسلها أنت. لا تُحفظ بياناتك في الموقع. التقرير وصف فني للأرض وليس إثباتًا للملكية.</p>
+  </section>
+</main>
+
+<script src="assets/vendor/leaflet/leaflet.js"></script>
+<script src="assets/js/common.js"></script>
+<script src="assets/js/geo.js"></script>
+<script src="assets/js/field.js"></script>
+<script>
+(function () {
+  'use strict';
+  var IA = window.IA, G = window.GEO, FD = window.FIELD, L = window.L, $ = function (s) { return document.querySelector(s); };
+  var ring = [], marks = [], poly = null, adm = null;
+  var map = L.map('bkMap', { zoomControl: true, attributionControl: true }).setView([33.31, 44.37], 11); map.attributionControl.setPrefix(false);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri, Maxar, Earthstar Geographics' }).addTo(map);
+  FD.admLayer(map).addTo(map);
+  FD.adm().then(function (j) { var s = $('#fGov'); j.adm1.map(function (g) { return g.ar; }).sort(function (a, b) { return a.localeCompare(b, 'ar'); }).forEach(function (n) { var o = document.createElement('option'); o.value = o.textContent = n; s.appendChild(o); }); });
+
+  function draw() {
+    marks.forEach(function (m) { map.removeLayer(m); }); marks = []; if (poly) { map.removeLayer(poly); poly = null; }
+    if (ring.length >= 2) poly = L.polygon(ring, { color: '#E07A3F', weight: 3, fillOpacity: 0.25, interactive: false }).addTo(map);
+    ring.forEach(function (p, i) {
+      var m = L.marker(p, { draggable: true, icon: L.divIcon({ className: '', html: '<div class="pin">' + (i + 1) + '</div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(map);
+      m.on('drag', function (e) { ring[i] = [e.latlng.lat, e.latlng.lng]; if (poly) poly.setLatLngs(ring); stats(); });
+      marks.push(m);
+    });
+    stats();
+  }
+  var mTouched = false;
+  function stats() {
+    if (ring.length < 3) { $('#rArea').textContent = $('#rDun').textContent = $('#rDim').textContent = '—'; $('#rAdm').textContent = ''; adm = null; return; }
+    var d = FD.dims(ring);
+    $('#rArea').textContent = IA.fmt(d.area, d.area < 1000 ? 1 : 0); $('#rDun').textContent = IA.fmt(d.area / 2500, 3); $('#rDim').textContent = d.len ? d.len.toFixed(1) + ' × ' + d.wid.toFixed(1) : '—';
+    if (!mTouched && !$('#fDun').value) { $('#fM2').value = Math.round(d.area); units(); }
+    var c = G.centroid(ring);
+    FD.whereIs(c[0], c[1]).then(function (w) {
+      adm = w; if (!w) { $('#rAdm').textContent = 'القطعة خارج حدود العراق الإدارية.'; return; }
+      $('#rAdm').innerHTML = '<b>الموقع:</b> محافظة ' + IA.esc(w.gov) + ' · قضاء ' + IA.esc(w.district);
+      $('#fGov').value = w.gov;
+    });
+  }
+  map.on('click', function (e) { if (!ring.length && map.getZoom() < 16) { map.setView(e.latlng, 17); IA.toast('كبّرنا الخريطة على المكان؛ الآن انقر زوايا القطعة.', 'ok'); return; } ring.push([e.latlng.lat, e.latlng.lng]); draw(); });
+  $('#bUndo').onclick = function () { ring.pop(); draw(); };
+  $('#bClear').onclick = function () { ring = []; draw(); };
+  $('#bMe').onclick = function () { var on = FD.locate(map); this.classList.toggle('primary', !!on); };
+  $('#fFind').onsubmit = function (e) {
+    e.preventDefault(); var q = $('#qFind').value.trim(); if (!q) return;
+    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=iq&accept-language=ar&q=' + encodeURIComponent(q)).then(function (r) { return r.json(); })
+      .then(function (a) { if (a && a[0]) map.setView([+a[0].lat, +a[0].lon], 16); else IA.toast('لم أجد هذا المكان.', 'bad'); }).catch(function () { IA.toast('تعذّر البحث الآن.', 'bad'); });
+  };
+
+  /* one unit at a time: typing in one locks the other and shows the converted value */
+  function units() {
+    var m = $('#fM2'), d = $('#fDun'), hasM = m.value !== '', hasD = d.value !== '';
+    d.disabled = hasM; m.disabled = hasD && !hasM;
+    $('#uD').classList.toggle('off', hasM); $('#uM').classList.toggle('off', hasD && !hasM);
+    var v = hasM ? +m.value : hasD ? +d.value * 2500 : 0;
+    $('#fConv').textContent = v > 0 ? (hasM ? '= ' + IA.fmt(v / 2500, 3) + ' دونم' : '= ' + IA.fmt(v, 0) + ' م²') + ' · امسح الرقم لتكتب بالوحدة الأخرى.' : 'اكتب المساحة بإحدى الوحدتين فقط؛ الأخرى تُقفل وتُحسب تلقائيًا. الدونم = 2500 م².';
+  }
+  $('#fM2').addEventListener('input', function () { mTouched = true; units(); });
+  $('#fDun').addEventListener('input', units);
+
+  function normPhone(s) { s = String(s || '').replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); }).replace(/[^\d+]/g, ''); if (/^\+?964/.test(s)) s = '0' + s.replace(/^\+?964/, ''); return s; }
+  $('#bBook').onclick = function () {
+    var err = $('#fErr'), name = $('#fName').value.trim().replace(/\s+/g, ' '), phone = normPhone($('#fPhone').value), gov = $('#fGov').value;
+    var m2 = $('#fM2').value !== '' ? +$('#fM2').value : $('#fDun').value !== '' ? +$('#fDun').value * 2500 : 0;
+    if (name.split(' ').length < 3) { err.textContent = 'اكتب الاسم الثلاثي.'; return; }
+    if (!/^07\d{9}$/.test(phone)) { err.textContent = 'اكتب رقم هاتف عراقي صحيحًا (11 رقمًا يبدأ بـ 07).'; return; }
+    if (!gov) { err.textContent = 'اختر المحافظة.'; return; }
+    if (!(m2 > 0)) { err.textContent = 'اكتب مساحة القطعة بالمتر المربع أو بالدونم.'; return; }
+    err.textContent = '';
+    var svc = Array.prototype.slice.call(document.querySelectorAll('[name=svc]:checked')).map(function (x) { return x.value; });
+    var lines = ['السلام عليكم، أريد حجز فحص قطعة أرض.', '', 'الاسم: ' + name, 'الهاتف: ' + phone, 'المحافظة: ' + gov + (adm && adm.gov === gov ? ' · قضاء ' + adm.district : ''),
+      'المساحة: ' + ($('#fM2').value !== '' ? IA.fmt(m2, 0) + ' م² (' + IA.fmt(m2 / 2500, 3) + ' دونم)' : IA.fmt(m2 / 2500, 3) + ' دونم (' + IA.fmt(m2, 0) + ' م²)')];
+    if (ring.length >= 3) {
+      var d = FD.dims(ring), c = G.centroid(ring);
+      if (d.len) lines.push('الطول × العرض تقريبًا: ' + d.len.toFixed(1) + ' × ' + d.wid.toFixed(1) + ' م');
+      lines.push('موقع القطعة: https://www.google.com/maps?q=' + c[0].toFixed(6) + ',' + c[1].toFixed(6));
+      lines.push('الزوايا: ' + ring.map(function (p) { return p[0].toFixed(6) + ',' + p[1].toFixed(6); }).join(' ؛ '));
+    }
+    if (svc.length) lines.push('الفحص المطلوب: ' + svc.join('، '));
+    var note = $('#fNote').value.trim(); if (note) lines.push('ملاحظات: ' + note);
+    window.open(IA.wa(lines.join('\n')), '_blank');
+  };
+})();
+</script>
+</body>
+</html>
